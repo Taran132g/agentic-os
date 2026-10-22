@@ -1,6 +1,7 @@
 // 05 ACADEMICS — Canvas homework to-do, test calendar, grades and the weekly class schedule.
 // Data: Oracle pulls Canvas every 30 min (snapshot.academics); class times come from classes.json.
 import { h, card, head, num, until } from "../ui.js";
+import { degreeSection } from "./degree.js";
 
 const DAYS = [["M", "Mon"], ["T", "Tue"], ["W", "Wed"], ["R", "Thu"], ["F", "Fri"]];
 const KIND_CLASS = { exam: "short", quiz: "flag", due: "", done: "long" };
@@ -12,8 +13,8 @@ const safeLink = (url, text) => /^https:\/\//.test(url || "") ? h("a", { href: u
 
 function setup(ac) {
   return card("Connect Canvas", h("ol", { class: "how" },
-    h("li", {}, "canvas.psu.edu → Account → Settings → Approved Integrations → + New Access Token (name it PAIS)."),
-    h("li", {}, "Give the token to Claude; it goes into ~/pais-cave/.env on the server as CANVAS_TOKEN, never into the site."),
+    h("li", {}, "In Canvas open Calendar, then click Calendar Feed at the bottom right and copy the link."),
+    h("li", {}, "Give the link to Claude; it goes into ~/pais-cave/.env on the server as CANVAS_ICS_URL, never into the site."),
     h("li", {}, "This tab fills in within 30 minutes, and the 9 am text starts listing homework and tests.")),
   { cls: ac.status === "error" ? "alert" : "" });
 }
@@ -33,7 +34,7 @@ function workloadCard(ac) {
   return card("Homework", h("div", {},
     h("div", { class: "kpi-label" }, "Due in the next 7 days"),
     h("div", { class: "kpi-value" }, num(week)),
-    h("div", { class: `kpi-sub ${ac.missing ? "err" : ""}` }, ac.missing ? `${ac.missing} missing — clear these first` : "Nothing missing.")), { cls: "hud" });
+    h("div", { class: `kpi-sub ${ac.missing ? "err" : ""}` }, ac.missing == null ? "From your Canvas calendar feed." : ac.missing ? `${ac.missing} missing — clear these first` : "Nothing missing.")), { cls: "hud" });
 }
 
 function todayCard(ac) {
@@ -53,14 +54,21 @@ function todoCard(ac) {
     : h("p", { class: "empty" }, "All clear. Nothing due."));
 }
 
-function gradesCard(ac) {
-  return card("Grades", h("div", { class: "grades" }, ac.grades.map(g => {
+function gradesCard(ac, synced) {
+  // The calendar feed has no grades; fall back to the last browser-session sync (snapshot.grades).
+  const fromSync = ac.source === "feed" && synced?.status === "ok" && synced.grades?.length;
+  if (ac.source === "feed" && !fromSync) {
+    return card("Grades", h("p", { class: "empty" }, "The Canvas calendar feed doesn't include grades. Ask Claude to run a grade sync."));
+  }
+  const grades = fromSync ? synced.grades : ac.grades;
+  const note = fromSync ? h("p", { class: "muted" }, `Synced from Canvas ${new Date(synced.synced_at).toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ask Claude to re-sync`) : null;
+  return card("Grades", h("div", { class: "grades" }, ...grades.map(g => {
     const s = g.score;
     const state = s == null ? "far" : s >= 90 ? "done" : s >= 80 ? "near" : "far";
     return h("div", { class: `grade ${state}` },
       h("div", { class: "grade-top" }, h("strong", {}, g.course), h("span", { class: "mono" }, s == null ? "no grades yet" : `${num(s, 1)}%${g.grade ? ` · ${g.grade}` : ""}`)),
       h("div", { class: "meter-track" }, h("div", { class: "meter-fill", style: `transform:scaleX(${Math.min((s || 0) / 100, 1)})` })));
-  })));
+  }), note));
 }
 
 function testsCard(tests) {
@@ -85,6 +93,18 @@ function monthCard(ac) {
       h("span", { class: "cal-item due" }, "Due"), h("span", { class: "cal-item done" }, "Submitted"))));
 }
 
+const MAIL_TAG = { grade: ["long", "Grade"], exam: ["short", "Exam"], submission: ["", "Submitted"], announcement: ["flag", "Announcement"], update: ["", "Update"] };
+
+function inboxCard(ac) {
+  const mail = ac.inbox || [];
+  return card(`From your inbox · ${mail.length}`, mail.length
+    ? h("ul", { class: "todo" }, mail.slice(0, 12).map(m => h("li", {},
+      h("span", { class: "todo-course mono" }, m.course || "—"),
+      h("span", { class: "todo-title" }, h("span", { class: `tag ${MAIL_TAG[m.kind]?.[0] || ""}` }, MAIL_TAG[m.kind]?.[1] || m.kind), " ", m.subject),
+      h("span", { class: "todo-due" }, `${m.from} · ${new Date(m.date).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`))))
+    : h("p", { class: "empty" }, "No class email in the last 2 weeks. PSU mail forwarded to Gmail shows up here, labelled PAIS/Academic."));
+}
+
 function weekCard(ac) {
   const tt = ac.timetable || [];
   if (!tt.length) return card("Weekly schedule", h("p", { class: "empty" }, "Send Claude your class times (or a LionPATH screenshot) to fill this in."));
@@ -107,13 +127,16 @@ export default {
         : "Homework, tests, grades and your class schedule, straight from Canvas."));
     if (!ok) {
       view.append(setup(ac), h("div", { style: "margin-top:14px" }, weekCard(ac)));
+      const dg = degreeSection(snap.degree); if (dg) view.append(dg);
       return ac.status === "error" ? `Canvas is refusing me, sir. ${ac.error}` : "Canvas isn't connected yet, sir. I need an access token.";
     }
     view.append(
       h("div", { class: "grid g-3" }, nextTestCard(ac.tests), workloadCard(ac), todayCard(ac)),
-      h("div", { class: "grid g-hero", style: "margin-top:14px" }, todoCard(ac), gradesCard(ac)),
+      h("div", { class: "grid g-hero", style: "margin-top:14px" }, todoCard(ac), gradesCard(ac, snap.grades)),
       h("div", { class: "grid g-hero", style: "margin-top:14px" }, monthCard(ac), testsCard(ac.tests)),
+      h("div", { style: "margin-top:14px" }, inboxCard(ac)),
       h("div", { style: "margin-top:14px" }, weekCard(ac)));
+    const dg = degreeSection(snap.degree); if (dg) view.append(dg);
     if (ac.missing) return `${ac.missing} assignment${ac.missing === 1 ? " is" : "s are"} missing, sir. I'd start there.`;
     return next ? `${next.course} ${next.title} is in ${daysUntil(next.due)} days, sir.` : "Nothing urgent on the academic front, sir.";
   },

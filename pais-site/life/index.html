@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#f3ede1">
+<title>PAIS · Field Journal</title>
+<link rel="icon" href="/cave/bat.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/cave/css/batcave.css">
+<link rel="stylesheet" href="/life/life.css">
+</head>
+<body class="life">
+
+<!-- ============ GATE: today's page is locked ============ -->
+<section id="gate" aria-labelledby="gate-hello">
+  <form class="gate-card" id="gate-form" autocomplete="off">
+    <p class="gate-kicker">PAIS <span aria-hidden="true">·</span> Field Journal</p>
+    <h1 class="gate-hello" id="gate-hello">Welcome back, Taran.</h1>
+    <p class="gate-prompt" id="gate-prompt">Enter your authenticator code to open today's page.</p>
+    <div class="code-cells" id="cells" role="group" aria-label="Six character code"></div>
+    <p class="gate-foot">Same code as your trading desk <span aria-hidden="true">·</span>
+      <a href="https://trade.getpais.company">Go to the trading floor</a></p>
+  </form>
+</section>
+
+<!-- ============ LIFE: job, gym, academics ============ -->
+<div id="life" hidden>
+  <header class="masthead">
+    <a class="mast-brand" href="/">PAIS <em>Field Journal</em></a>
+    <p class="mast-date" id="mast-date"></p>
+    <nav class="mast-actions" aria-label="Worlds">
+      <a class="trade-door" href="https://trade.getpais.company"><i aria-hidden="true"></i>Trading floor<span aria-hidden="true"> ↗</span></a>
+      <button class="mast-lock" id="lock" type="button">Lock</button>
+    </nav>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Life" id="tabs"></nav>
+  <div class="stale" id="stale" hidden role="status"></div>
+  <main id="view" tabindex="-1"></main>
+</div>
+
+<script type="module" src="/life/life.js"></script>
+</body>
+</html>

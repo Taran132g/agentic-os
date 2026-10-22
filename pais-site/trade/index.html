@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#000008">
+<title>TNFund · Trading Desk</title>
+<link rel="icon" href="/trade/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="/cave/css/batcave.css">
+<link rel="stylesheet" href="/trade/trade.css">
+</head>
+<body class="trade">
+
+<!-- ============ ENTRY: Welcome, Trader ============ -->
+<div id="entry" class="entry" tabindex="0" role="button" aria-label="Enter the trading desk">
+  <div class="entry-scan" aria-hidden="true"></div>
+  <div class="entry-glow" aria-hidden="true"></div>
+  <div class="entry-bar top"><span>TNFund // SYSTEM BOOT</span><span id="entry-date"></span></div>
+  <div class="entry-center">
+    <p class="entry-welcome">Welcome</p>
+    <h1 class="entry-trader">TRADER<span class="g1" aria-hidden="true">TRADER</span><span class="g2" aria-hidden="true">TRADER</span></h1>
+    <div class="entry-rule" aria-hidden="true"></div>
+    <p class="entry-brand"><b>TN</b>Fund</p>
+    <p class="entry-tag">Algorithmic trading infrastructure</p>
+    <form class="entry-gate" id="gate-form" autocomplete="off" hidden>
+      <p class="entry-prompt" id="gate-prompt">Access code</p>
+      <div class="code-cells" id="cells" role="group" aria-label="Six character code"></div>
+      <p class="entry-foot">Same code as getpais.company</p>
+    </form>
+  </div>
+  <div class="entry-bar bottom"><span class="entry-cta" id="entry-cta"><i aria-hidden="true"></i><span id="entry-cta-text">Click anywhere to enter</span></span></div>
+</div>
+
+<!-- ============ DESK ============ -->
+<div id="desk" hidden>
+  <header class="t-top">
+    <a class="t-brand" href="/" aria-label="TNFund trading desk"><b>TN</b>Fund <small>// Trading desk</small></a>
+    <span class="t-clock" id="clock" aria-live="off"></span>
+    <nav class="t-actions" aria-label="Worlds">
+      <a class="life-door" href="https://getpais.company"><span aria-hidden="true">← </span>Life</a>
+      <button class="t-lock" id="lock" type="button">Lock</button>
+    </nav>
+  </header>
+  <nav class="tabs" role="tablist" aria-label="Trading" id="tabs"></nav>
+  <div class="stale" id="stale" hidden role="status"></div>
+  <main id="view" tabindex="-1"></main>
+</div>
+
+<script src="/cave/vendor/lightweight-charts.js"></script>
+<script type="module" src="/trade/trade.js"></script>
+</body>
+</html>

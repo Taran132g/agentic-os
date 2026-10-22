@@ -112,6 +112,20 @@
   ],
   "rewrites": [
     {
+      "source": "/",
+      "has": [
+        {
+          "type": "host",
+          "value": "trade.getpais.company"
+        }
+      ],
+      "destination": "/trade/"
+    },
+    {
+      "source": "/",
+      "destination": "/life/"
+    },
+    {
       "source": "/api/cave/:path*",
       "destination": "https://api.129.159.182.210.nip.io/cave/:path*"
     }

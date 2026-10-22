@@ -137,3 +137,33 @@ export function table(headers, rows, { numeric = [] } = {}) {
     h("thead", {}, h("tr", {}, headers.map((t, i) => h("th", { class: numeric.includes(i) ? "num" : "" }, t)))),
     h("tbody", {}, rows.map(r => h("tr", {}, r.map((c, i) => h("td", { class: numeric.includes(i) ? "num" : "" }, c)))))));
 }
+
+// Single-series line with an optional zero/reference line; points are {label, value}. Handles negatives.
+export function lineChart(points, { label = "", format = v => v, ref = null } = {}) {
+  // A point with `est: true` is a live estimate: drawn as a faint dashed tail and hollow dot, off the main line.
+  const W = 600, H = 120, P = 8;
+  const s = svg(W, H, label);
+  const vals = points.map(p => p.value).concat(ref == null ? [] : [ref]);
+  const min = Math.min(...vals), max = Math.max(...vals), span = max - min || 1;
+  const x = i => P + (i / Math.max(points.length - 1, 1)) * (W - P * 2);
+  const y = v => H - P - ((v - min) / span) * (H - P * 2);
+  const stroke = { fill: "none", stroke: "var(--hud)", "stroke-width": 2, "vector-effect": "non-scaling-stroke" };
+  if (ref != null) el("line", { x1: 0, x2: W, y1: y(ref), y2: y(ref), stroke: "var(--signal)", "stroke-width": 1, "vector-effect": "non-scaling-stroke", opacity: 0.6, "stroke-dasharray": "4 4" }, s);
+  const solid = points.map((p, i) => [p, i]).filter(([p]) => !p.est);
+  el("polyline", { ...stroke, points: solid.map(([p, i]) => `${x(i)},${y(p.value)}`).join(" ") }, s);
+  const lastSolid = solid.at(-1);
+  points.forEach((p, i) => {
+    if (p.est && lastSolid) {
+      const [lp, li] = lastSolid;
+      el("line", { ...stroke, x1: x(li), y1: y(lp.value), x2: x(i), y2: y(p.value), opacity: 0.45, "stroke-dasharray": "4 4" }, s);
+    }
+    const r = i === points.length - 1 ? 4 : 2.5;
+    const dot = el("circle", p.est
+      ? { cx: x(i), cy: y(p.value), r, fill: "none", stroke: "var(--hud)", "stroke-width": 1.5, opacity: 0.7 }
+      : { cx: x(i), cy: y(p.value), r, fill: "var(--hud)" }, s);
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent = `${p.label}: ${format(p.value)}${p.est ? " (live estimate)" : ""}`;
+    dot.append(title);
+  });
+  return s;
+}

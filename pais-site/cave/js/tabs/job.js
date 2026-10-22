@@ -1,6 +1,7 @@
 // 03 JOB — end goal: a Summer 2027 internship offer, tracked straight from Gmail
 // (application confirmations, assessments, interviews, rejections, offers).
-import { api, h, card, head, num, day, when, ago, meter, barChart, table } from "../ui.js";
+import { h, card, head, num, day, when, ago, meter, barChart, table } from "../ui.js";
+import { readAloud } from "../alfred.js";
 
 const STAGE_LABEL = { submitted: "Applied", assessment: "Assessment", interview: "Interview", rejected: "Rejected", offer: "Offer" };
 const STAGE_CLASS = { submitted: "", assessment: "flag", interview: "long", rejected: "short", offer: "long" };
@@ -16,57 +17,52 @@ function notConnected(j) {
       h("li", {}, "This tab fills in within 30 minutes."))), { cls: "alert" });
 }
 
-const CATS = [["finance", "Finance"], ["software", "Software"]];
+const TOPIC = { models: "Models", research: "Research", industry: "Industry", tools: "Tools", policy: "Policy", jobs: "Jobs" };
+const httpsLink = (url, text) => /^https:\/\//.test(url || "") ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text) : text;
 
-// Today's 6 applications (scouted on the Mac at 7am). Gmail confirmations tick them off; the
-// checkbox is the manual override. 8pm text fires if any are still open.
-function missionCard(snap) {
-  const d = snap.daily || {};
-  if (!d.total) {
-    return card("Today's mission", h("p", { class: "empty" },
-      d.missing_list ? "Today's six jobs haven't been scouted yet. The Mac runs the scout at 7am (or when it wakes)." : "No list today."));
+// Morning AI newsletter (Mac scout → snapshot.ai_news) with a read-aloud button.
+// Kept outside the card so the 5-minute data refresh (which re-renders the tab) doesn't orphan playback.
+let stop = null;
+
+function newsCard(snap) {
+  const n = snap.ai_news || {};
+  if (n.status !== "ok") {
+    return card("AI Brief", h("p", { class: "empty" }, "Today's AI newsletter lands around 6:30am, once the Mac is awake."));
   }
-  const copy = h("button", { class: "btn", type: "button", onclick: async () => {
-    try { await navigator.clipboard.writeText(d.claude_prompt || ""); copy.textContent = "Copied. Paste into Claude in Chrome"; }
-    catch { copy.textContent = "Copy failed (clipboard blocked)"; }
-  } }, "Copy Claude-in-Chrome prompt");
-  const toggle = async (job, box) => {
-    box.disabled = true;
-    try {
-      snap.daily = await api("/daily/mark", { method: "POST", body: JSON.stringify({ date: d.date, url: job.url, done: !job.done }) });
-      node.replaceWith(missionCard(snap));
-    } catch (err) { box.disabled = false; box.title = err.message; }
-  };
-  const row = job => {
-    const box = h("button", { class: `check ${job.done ? "on" : ""}`, type: "button", "aria-pressed": String(job.done),
-      "aria-label": `${job.done ? "Unmark" : "Mark"} ${job.company} as applied`, disabled: job.via === "email" ? true : null,
-      title: job.via === "email" ? "Confirmed by a Gmail confirmation" : "Mark applied" });
-    box.addEventListener("click", () => toggle(job, box));
-    return h("li", { class: job.done ? "done" : "" }, box,
-      h("div", { class: "mission-text" },
-        h("strong", {}, job.company), h("span", {}, job.role),
-        h("span", { class: "muted" }, [job.location, job.why].filter(Boolean).join(" · "))),
-      job.via === "email" ? h("span", { class: "tag long" }, "Gmail ✓") : null,
-      /^https:\/\//.test(job.url) ? h("a", { class: "btn ghost", href: job.url, target: "_blank", rel: "noopener noreferrer" }, "Open ↗") : null);
-  };
-  const node = card(`Today's mission · ${d.done}/${d.total} applied`, h("div", {},
-    meter("Applications today", num(d.done), num(d.total), d.done / d.total,
-      { sub: d.complete ? "Done for the day." : "If these aren't all done by 8pm you'll get a text." }),
-    h("div", { class: "grid mission" }, CATS.map(([cat, label]) => h("div", {},
-      h("div", { class: "kpi-label" }, label),
-      h("ul", { class: "mission-list" }, d.jobs.filter(j => j.category === cat).map(row)))))),
-  { cls: d.complete ? "hud" : "hud alert-soft", action: copy });
-  return node;
+  const items = n.stories.map(s => h("li", { class: "news-item" },
+    h("div", { class: "news-meta" }, h("span", { class: "tag flag" }, TOPIC[s.topic] || s.topic || "AI"), h("span", { class: "muted" }, [s.source, s.published && day(s.published)].filter(Boolean).join(" · "))),
+    h("h3", { class: "news-title" }, httpsLink(s.url, s.title)),
+    h("p", {}, s.summary),
+    s.why ? h("p", { class: "news-why" }, h("b", {}, "Why it matters: "), s.why) : null));
+  const learn = n.learn ? h("div", { class: "news-learn" }, h("span", { class: "kpi-label" }, "Learn today"),
+    h("strong", {}, httpsLink(n.learn.url, n.learn.title)), h("span", {}, n.learn.why)) : null;
+  const btn = h("button", { class: "btn", type: "button", "aria-pressed": String(!!stop) }, stop ? "■ Stop" : "🔊 Listen");
+  const reset = () => { stop = null; btn.textContent = "🔊 Listen"; btn.setAttribute("aria-pressed", "false"); items.forEach(li => li.classList.remove("reading")); };
+  btn.addEventListener("click", () => {
+    if (stop) { stop(); return; }
+    btn.textContent = "■ Stop";
+    btn.setAttribute("aria-pressed", "true");
+    const mark = li => () => { items.forEach(x => x.classList.toggle("reading", x === li)); li.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
+    stop = readAloud([
+      { text: `Your AI brief for ${new Date(`${n.date}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}. ${n.headline}.` },
+      ...n.stories.map((s, i) => ({ text: `${s.title}. ${s.summary} ${s.why ? `Why it matters: ${s.why}` : ""}`, onstart: mark(items[i]) })),
+      ...(n.learn ? [{ text: `One thing to learn today: ${n.learn.title}. ${n.learn.why}` }] : []),
+    ], { onend: reset });
+  });
+  return card(`AI Brief · ${day(n.date)}`, h("div", {},
+    n.headline ? h("p", { class: "news-headline" }, n.headline) : null,
+    h("ol", { class: "news" }, items), learn), { action: btn });
 }
 
 export default {
   id: "job", label: "JOB",
+  leave() { if (stop) stop(); },  // stop reading when switching tabs
   render(view, snap) {
     const j = snap.job || {};
     const g = j.goals || {};
     view.append(head("End goal", j.days_to_deadline != null ? `${j.days_to_deadline} days left` : "Summer 2027", j.target || "Land the internship",
       j.status === "ok" ? `Tracked from Gmail · last scan ${ago(j.scanned_at)} · deadline ${day(j.deadline)}` : `Deadline ${day(j.deadline)}`));
-    view.append(h("div", { style: "margin-bottom:14px" }, missionCard(snap)));
+    view.append(h("div", { style: "margin-bottom:14px" }, newsCard(snap)));
     if (j.status === "gmail_error") {
       view.append(notConnected(j));
       return "I can't reach your Gmail, sir. The app password needs replacing.";
