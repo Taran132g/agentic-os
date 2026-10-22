@@ -5,6 +5,8 @@
 import { say } from "../alfred.js";
 import { equityCard, destroy as destroyChart } from "../equity_tv.js";
 import { api, h, card, head, money, num, pct, meter, table, when, ago, day, errorCard } from "../ui.js";
+import { exitSection, groupOf, planHealth, short } from "./desk/exits.js";
+import { calendarSection, upcomingDays } from "./desk/calendar.js";
 
 const POLL_MS = 20_000;  // balances, prices and the live equity line all refresh on this beat
 const CARD_PADDING = 56;  // main + card padding per side (desktop); CSS scales the rest
@@ -125,162 +127,88 @@ function sourcesCard() {
       src.note ? h("span", { class: "kpi-sub" }, src.note) : null))));
 }
 
-function positionsTable(positions) {
-  return table(["Symbol", "Side", "Qty", "Entry", "Mark", "Lev", "Open P/L", "Stop", "Target"],
-    positions.map(p => [
-      h("span", {}, h("strong", {}, p.symbol.replace(/USDT$/, "")), " ", h("span", { class: "muted" }, p.account)),
+const DESK_KEY = "pais-desk-section";
+const SECTIONS = [
+  { id: "overview", label: "Overview" },
+  { id: "exits", label: "Exit plan" },
+  { id: "calendar", label: "Calendar" },
+  { id: "accounts", label: "Accounts" },
+];
+const SOON_DAYS = 7;
+const savedSection = () => { try { return localStorage.getItem(DESK_KEY) || "overview"; } catch { return "overview"; } };
+let section = savedSection();
+
+function stopCell(p) {
+  if (p.sl == null) return h("span", { class: "tag flag" }, "no stop");
+  if (p.mark == null) return num(p.sl, 2);
+  const away = (p.side === "short" ? p.sl / p.mark - 1 : 1 - p.sl / p.mark) * 100;
+  return h("span", {}, num(p.sl, 2), h("br"), h("span", { class: "muted" }, `${num(away, 1)}% away`));
+}
+
+// Held positions in exit-map group order, so the table reads in the same order as the plan.
+function positionsTable(positions, x) {
+  const groups = groupOf(x);
+  const order = (x?.groups || []).map(g => g.name);
+  const rank = p => groups[p.symbol] ? order.indexOf(groups[p.symbol]) : order.length;
+  const rows = [...positions].sort((a, b) => rank(a) - rank(b) || (b.notional || 0) - (a.notional || 0));
+  return table(["Position", "Side", "Qty", "Entry", "Mark", "Open P/L", "Stop", "Target"],
+    rows.map(p => [
+      h("span", { class: "pos-name" }, h("strong", {}, short(p.symbol)),
+        h("span", { class: "muted" }, ` ${p.account}${p.leverage ? ` · ${num(p.leverage)}×` : ""}`), h("br"),
+        groups[p.symbol] ? h("span", { class: "pos-group" }, groups[p.symbol]) : h("span", { class: "pos-group none" }, "no exit plan")),
       h("span", { class: `tag ${p.side}` }, p.side),
       num(p.qty, 4), num(p.entry, 2),
       h("span", { title: p.marked_live ? "live price" : "last Yubit read" }, num(p.mark, 2), p.marked_live === false ? " *" : ""),
-      p.leverage ? `${num(p.leverage)}×` : "—",
-      h("span", { class: (p.upnl || 0) >= 0 ? "up" : "down" }, `${money(p.upnl)}${p.upnl_pct != null ? ` (${pct(p.upnl_pct)})` : ""}`),
-      p.sl == null ? h("span", { class: "tag flag" }, "no stop") : num(p.sl, 2),
+      h("span", { class: (p.upnl || 0) >= 0 ? "up" : "down" }, money(p.upnl), p.upnl_pct != null ? h("br") : null,
+        p.upnl_pct != null ? h("span", { class: "muted" }, pct(p.upnl_pct)) : null),
+      stopCell(p),
       p.tp == null ? "—" : num(p.tp, 2)]),
-    { numeric: [2, 3, 4, 5, 6, 7, 8] });
+    { numeric: [2, 3, 4, 5, 6, 7] });
 }
 
-// Exit options per open position, written by the daily Yubit brief (data/exit_plans.json on the Mac).
-const short = s => s.replace(/USDT$|\.s$/, "");
-
-function stopDistance(pos) {
-  if (!pos || pos.sl == null || pos.mark == null) return null;
-  const d = (pos.mark - pos.sl) / pos.mark * 100 * (pos.side === "short" ? -1 : 1);
-  return `stop ${pct(-d)} away`;
+function monthsCard(r, v) {
+  // Yubit only, every row: past months exist only for Yubit, so the live row must match them.
+  return card("Months · Yubit account", (r.history || []).length
+    ? table(["Month", "Start", "End", "Return"], r.history.map(m => m.month === r.month && v.yubit?.equity != null && r.month_start
+      ? [`${m.month} (now)`, money(r.month_start, 0), money(v.yubit.equity, 0), pct(((v.yubit.equity + (r.transfers_out || 0)) / r.month_start - 1) * 100)]
+      : [m.month, money(m.start, 0), money(m.end, 0), pct(m.return_pct)]), { numeric: [1, 2, 3] })
+    : h("p", { class: "empty" }, "History starts this month."));
 }
 
-function exitPosition(plan, pos) {
-  return h("div", { class: "outlook-src" },
-    h("div", { class: "outlook-src-head" },
-      h("span", { class: "source-name" }, h("strong", {}, short(plan.symbol)), pos ? ` ${pos.account}` : ""),
-      pos ? h("span", { class: (pos.upnl || 0) >= 0 ? "up mono" : "down mono" }, money(pos.upnl))
-        : h("span", { class: "tag flag" }, "closed?")),
-    h("p", { class: "kpi-sub" }, h("strong", {}, plan.headline), pos && stopDistance(pos) ? ` · ${stopDistance(pos)}` : ""),
-    h("p", { class: "mono outlook-levels" }, plan.levels),
-    h("ul", { class: "report" }, plan.options.map(o => h("li", {}, h("strong", {}, `${o.label}: `), o.detail))));
-}
-
-// Grouped exit map (exit_plans.json "groups"): positions that move together share one ladder of
-// stop / take-profit levels, so a whole group is exited or scaled out on the same day.
-const level = v => typeof v === "number" ? num(v, v < 2 ? 4 : v < 1000 ? 2 : 0) : v;
-const pnlAt = v => v == null ? null
-  : typeof v === "number" ? h("span", { class: v >= 0 ? "up" : "down" }, money(v, 0)) : h("span", { class: "up" }, `+$${v}`);
-
-// One row per symbol: live mark + summed open P/L (COIN can be held in two lots).
-function bySymbolLive(positions) {
-  const out = {};
-  for (const p of positions || []) {
-    const cur = out[p.symbol] || { mark: p.mark, upnl: 0 };
-    out[p.symbol] = { mark: p.mark ?? cur.mark, upnl: cur.upnl + (p.upnl || 0) };
-  }
+function overview(r, v, snap) {
+  const out = [hero(r, v)];
+  if (live?.flags?.length) out.push(card("Heads up", h("ul", { class: "report" }, live.flags.map(f => h("li", {}, f))), { cls: "alert" }));
+  out.push(tiles(r, v), equityCard(v, { first: firstDraw }),
+    h("p", { class: "kpi-sub chart-note" }, "Rebuilt from Yubit fills and ledgers, pinned to each real daily read, plus Coinbase. "
+      + "Moving money between your accounts doesn't move this line."));
+  firstDraw = false;
+  out.push(card(`Open positions · ${(v.positions || []).length} on Yubit`, h("div", {}, positionsTable(v.positions || [], snap.exit_plans),
+    live?.unpriced?.length ? h("p", { class: "kpi-sub" }, `* no live price for ${live.unpriced.join(", ")}; showing the last Yubit read`) : null)));
   return out;
 }
 
-function worldCard(w) {
-  return card("The world · what moves all of it", h("div", {},
-    h("p", { class: "kpi-sub" }, h("strong", {}, w.headline)),
-    table(["Driver", "Now", "What it does to your book"], w.drivers.map(d => [
-      h("strong", {}, d.name), h("span", { class: "mono" }, d.now), h("span", { class: "kpi-sub" }, d.effect)]))), { cls: "hud" });
+function accounts(r, v) {
+  return [accountsCard(r, v), h("div", { class: "grid g-hero" }, coinbaseCard(), monthsCard(r, v)), sourcesCard()];
 }
 
-function ladderTable(g, live) {
-  const cols = g.ladder.columns || g.members;
-  const cell = (r, s) => h("span", {}, h("span", { class: "mono" }, level(r.levels[s])), h("br"), pnlAt(r.pnl?.[s]));
-  const rows = g.ladder.rows.map(r => [
-    h("span", {}, h("strong", {}, r.label), r.action ? h("br") : null, r.action ? h("span", { class: "kpi-sub" }, r.action) : null),
-    ...cols.map(s => r.levels[s] == null ? "—" : cell(r, s)),
-    ...(cols.length > 1 ? [pnlAt(r.total)] : [])]);
-  const isManual = cols.some(s => live[s]?.manual);
-  const nowRow = [h("span", {}, h("strong", {}, isManual ? "Now" : "Now (live)"), isManual ? h("br") : null,
-      isManual ? h("span", { class: "kpi-sub" }, "* as entered; live after next sync") : null),
-    ...cols.map(s => !live[s] ? h("span", { class: "tag flag" }, "closed?")
-      : h("span", { title: live[s].manual ? `as entered ${live[s].as_of}; live after the next Yubit sync` : "" },
-        h("span", { class: "mono" }, level(live[s].mark)), live[s].manual ? h("span", { class: "muted" }, " *") : null, h("br"), pnlAt(live[s].upnl))),
-    ...(cols.length > 1 ? [pnlAt(cols.reduce((t, s) => t + (live[s]?.upnl || 0), 0))] : [])];
-  // "Now" sits between the downside rows (stop, breakeven) and the take-profits.
-  const firstProfit = g.ladder.rows.findIndex(r => parseFloat(r.total ?? Object.values(r.pnl || {})[0]) > 0);
-  rows.splice(firstProfit < 0 ? rows.length : firstProfit, 0, nowRow);
-  const numeric = cols.map((_, i) => i + 1).concat(cols.length > 1 ? [cols.length + 1] : []);
-  return table(["Level", ...cols.map(short), ...(cols.length > 1 ? ["Group"] : [])], rows, { numeric });
-}
-
-function groupBlock(g, live) {
-  const total = g.members.reduce((t, s) => t + (live[s]?.upnl || 0), 0);
-  return h("div", { class: "outlook-src exit-group" },
-    h("div", { class: "outlook-src-head" },
-      h("span", { class: "source-name" }, h("strong", {}, g.name), h("span", { class: "muted" }, ` · keyed to ${short(g.driver)}`)),
-      pnlAt(Math.round(total))),
-    h("p", { class: "kpi-sub" }, h("strong", {}, g.headline), " ", g.corr),
-    ladderTable(g, live),
-    h("ul", { class: "report" }, g.triggers.map(t => h("li", {}, h("strong", {}, `${t.when} → `), t.then))),
-    g.notes ? h("ul", { class: "report muted" }, Object.entries(g.notes).map(([s, n]) => h("li", {}, h("strong", {}, `${short(s)}: `), n))) : null);
-}
-
-// The plan in one card: what to do in each scenario, before each event, and what's still unset.
-function planCard(p) {
-  const today = new Date().toLocaleDateString("en-CA");
-  const events = (p.before_events || []).filter(e => e.date >= today);
-  return card("Game plan", h("div", {},
-    h("p", { class: "kpi-sub" }, h("strong", {}, p.headline)),
-    h("div", { class: "plan-scenarios" }, p.scenarios.map(s => h("div", { class: `outlook-src plan-${s.tone}` },
-      h("div", { class: "outlook-src-head" }, h("strong", { class: s.tone === "flag" ? "" : s.tone }, s.name)),
-      h("p", { class: "kpi-sub" }, `When ${s.when}`),
-      h("ul", { class: "report" }, s.do.map(d => h("li", {}, d)))))),
-    events.length ? h("div", { style: "margin-top:14px" }, h("p", { class: "eyebrow" }, "Before the events"),
-      h("ul", { class: "report" }, events.map(e => h("li", {}, h("strong", {}, `${day(e.date)}: `), e.item)))) : null,
-    p.todo?.length ? h("div", { style: "margin-top:14px" }, h("p", { class: "eyebrow" }, "Still open"),
-      h("ul", { class: "report" }, p.todo.map(t => h("li", {}, h("span", { class: "tag flag" }, "to do"), " ", t)))) : null),
-    { cls: "hud" });
-}
-
-function exitMap(x, positions) {
-  // Positions opened after the last Yubit read carry their own entry-time numbers ("manual") until the next sync.
-  const manual = Object.assign({}, ...x.groups.map(g => g.manual || {}));
-  const live = { ...Object.fromEntries(Object.entries(manual).map(([s, m]) => [s, { ...m, manual: true }])), ...bySymbolLive(positions) };
-  return h("div", { class: "exit-stack" },
-    x.plan ? planCard(x.plan) : null,
-    x.world ? worldCard(x.world) : null,
-    card("Exit map · positions that move together exit together", h("div", {},
-      h("p", { class: "kpi-sub" }, x.summary),
-      h("div", { class: "exit-groups" }, x.groups.map(g => groupBlock(g, live))),
-      x.links?.length ? h("div", { style: "margin-top:14px" }, h("p", { class: "eyebrow" }, "How the groups connect"),
-        h("ul", { class: "report" }, x.links.map(l => h("li", {}, h("strong", {}, `${l.between}: `), l.how)))) : null,
-      h("p", { class: "kpi-sub" }, `Levels from the exit map ${when(x.as_of)}. "Now" rows and group P/L refresh every 20 seconds.`)),
-      { cls: "hud" }));
-}
-
-function exitCard(x, positions) {
-  const title = "Exit options";
-  if (!x || x.status !== "ok") return card(title, h("p", { class: "empty" }, "Written by the next daily Yubit brief."));
-  if (x.groups?.length) return exitMap(x, positions);
-  const bySymbol = Object.fromEntries((positions || []).map(p => [p.symbol, p]));
-  return card(title, h("div", {},
-    h("p", { class: "kpi-sub" }, x.summary),
-    h("div", { class: "sources", style: "margin-top:14px" }, x.positions.map(p => exitPosition(p, bySymbol[p.symbol]))),
-    h("p", { class: "kpi-sub" }, `From the daily brief ${when(x.as_of)}. Live P/L and stop distance refresh every 20 seconds.`)), { cls: "hud" });
-}
-
-const DAY_MS = 86_400_000;
-
-function calendarRow(e, held) {
-  const days = Math.round((new Date(`${e.date}T12:00:00`) - Date.now()) / DAY_MS);
-  const soon = days <= 7 ? h("span", { class: "tag flag" }, days <= 0 ? "today" : `${days}d`) : h("span", { class: "muted" }, `${days}d`);
-  const hits = e.affects.filter(s => held.has(s));
-  return [
-    h("span", {}, day(e.date), " ", soon),
-    h("span", {}, e.event, e.time ? h("span", { class: "muted" }, ` · ${e.time}`) : null, e.status !== "confirmed" ? h("span", { class: "muted" }, ` (${e.status})`) : null),
-    held.size > 1 && hits.length === held.size ? h("span", { class: "tag" }, "all positions")
-      : h("span", {}, hits.map(s => h("span", { class: "tag", style: "margin:0 4px 4px 0" }, short(s)))),
-    h("span", { class: "kpi-sub" }, e.note)];
-}
-
-function calendarCard(x, positions) {
-  const title = "Calendar · events that move your positions";
-  if (!x || x.status !== "ok" || !x.calendar?.length) return card(title, h("p", { class: "empty" }, "Written by the next daily Yubit brief."));
-  const held = new Set((positions || []).map(p => p.symbol));
-  const today = new Date().toLocaleDateString("en-CA");  // local YYYY-MM-DD
-  const upcoming = x.calendar.filter(e => e.date >= today && e.affects.some(s => held.has(s)));
-  if (!upcoming.length) return card(title, h("p", { class: "empty" }, "Nothing scheduled for what you hold."));
-  return card(title, table(["When", "Event", "Affects", "Why it matters"], upcoming.map(e => calendarRow(e, held))));
+function sectionNav(view, snap, v) {
+  const health = planHealth(snap.exit_plans, v.positions);
+  const soon = upcomingDays(snap.exit_plans, v.positions)
+    .filter(d => (new Date(`${d.date}T12:00:00`) - Date.now()) / 86_400_000 <= SOON_DAYS).length;
+  const badge = {
+    exits: health?.stale ? h("span", { class: "dn-badge warn", title: "plan out of date" }, "!") : null,
+    calendar: soon ? h("span", { class: "dn-badge", title: `${soon} days with events this week` }, soon) : null,
+  };
+  return h("nav", { class: "desk-nav", "aria-label": "Desk sections" }, SECTIONS.map(s => h("button", {
+    type: "button", class: "dn-btn", "aria-pressed": String(s.id === section),
+    onclick: () => {
+      if (s.id === section) return;
+      if (section === "overview") { destroyChart(); firstDraw = true; }
+      section = s.id;
+      try { localStorage.setItem(DESK_KEY, section); } catch { /* private mode */ }
+      draw(view, snap);
+    },
+  }, s.label, badge[s.id])));
 }
 
 function draw(view, snap) {
@@ -300,31 +228,12 @@ function draw(view, snap) {
     : { equity: r.equity, unrealized_pnl: r.unrealized_pnl, positions: r.positions, mtd_pct: r.mtd_pct,
         progress: r.progress, hit: r.hit, target_balance: r.target_balance, remaining_usd: r.remaining_usd };
   const v = portfolio(r, y);
-  view.append(hero(r, v));
-  if (live?.flags?.length) {
-    view.append(h("div", { style: "margin-top:14px" }, card("Heads up", h("ul", { class: "report" }, live.flags.map(f => h("li", {}, f))), { cls: "alert" })));
-  }
-  view.append(h("div", { style: "margin-top:14px" }, tiles(r, v)));
-  const accounts = accountsCard(r, v);
-  if (accounts) view.append(h("div", { style: "margin-top:14px" }, accounts));
-  view.append(h("div", { style: "margin-top:14px" }, equityCard(v, { first: firstDraw })));
-  view.append(h("p", { class: "kpi-sub chart-note" }, "History is rebuilt from Yubit fills and ledgers at 5-minute prices (1-minute for the last few days), "
-    + "pinned to each real daily read, plus Coinbase (a straight-line estimate before Sep 29). "
-    + "Transfers between your accounts don't move this line."));
-  firstDraw = false;
-  view.append(h("div", { class: "grid g-hero", style: "margin-top:14px" },
-    card(`Yubit open positions · ${(v.positions || []).length}`, h("div", {}, positionsTable(v.positions || []),
-      live?.unpriced?.length ? h("p", { class: "kpi-sub" }, `* no live price for ${live.unpriced.join(", ")}; showing the last Yubit read`) : null)),
-    // Yubit only, every row: past months exist only for Yubit, so the live row must match them.
-    card("Months · Yubit account", (r.history || []).length
-      ? table(["Month", "Start", "End", "Return"], r.history.map(m => m.month === r.month && v.yubit?.equity != null && r.month_start
-        ? [`${m.month} (now)`, money(r.month_start, 0), money(v.yubit.equity, 0), pct(((v.yubit.equity + (r.transfers_out || 0)) / r.month_start - 1) * 100)]
-        : [m.month, money(m.start, 0), money(m.end, 0), pct(m.return_pct)]), { numeric: [1, 2, 3] })
-      : h("p", { class: "empty" }, "History starts this month."))));
-  view.append(h("div", { style: "margin-top:14px" }, exitCard(snap.exit_plans, v.positions)));
-  view.append(h("div", { style: "margin-top:14px" }, calendarCard(snap.exit_plans, v.positions)));
-  view.append(h("div", { style: "margin-top:14px" }, coinbaseCard()));
-  view.append(h("div", { style: "margin-top:14px" }, sourcesCard()));
+  if (!SECTIONS.some(s => s.id === section)) section = "overview";
+  const body = section === "exits" ? exitSection(snap.exit_plans, v.positions)
+    : section === "calendar" ? calendarSection(snap.exit_plans, v.positions)
+    : section === "accounts" ? accounts(r, v)
+    : overview(r, v, snap);
+  view.append(sectionNav(view, snap, v), h("div", { class: "desk-stack" }, body.filter(Boolean)));
 }
 
 function line(r, v) {
