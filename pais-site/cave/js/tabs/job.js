@@ -34,8 +34,12 @@ function newsCard(snap) {
     h("h3", { class: "news-title" }, httpsLink(s.url, s.title)),
     h("p", {}, s.summary),
     s.why ? h("p", { class: "news-why" }, h("b", {}, "Why it matters: "), s.why) : null));
+  const videos = (n.learn?.videos || []).filter(v => /^https:\/\/www\.youtube\.com\/watch\?v=/.test(v.url));
   const learn = n.learn ? h("div", { class: "news-learn" }, h("span", { class: "kpi-label" }, "Learn today"),
-    h("strong", {}, httpsLink(n.learn.url, n.learn.title)), h("span", {}, n.learn.why)) : null;
+    h("strong", {}, httpsLink(n.learn.url, n.learn.title)), h("span", {}, n.learn.why),
+    videos.length ? h("ul", { class: "learn-videos" }, ...videos.map(v => h("li", {},
+      h("a", { href: v.url, target: "_blank", rel: "noopener noreferrer" }, "▶ ", v.title),
+      v.channel ? h("span", { class: "muted" }, ` · ${v.channel}`) : null))) : null) : null;
   const btn = h("button", { class: "btn", type: "button", "aria-pressed": String(!!stop) }, stop ? "■ Stop" : "🔊 Listen");
   const reset = () => { stop = null; btn.textContent = "🔊 Listen"; btn.setAttribute("aria-pressed", "false"); items.forEach(li => li.classList.remove("reading")); };
   btn.addEventListener("click", () => {
