@@ -1,7 +1,9 @@
-// 05 ACADEMICS — Canvas homework to-do, test calendar, grades and the weekly class schedule.
-// Data: Oracle pulls Canvas every 30 min (snapshot.academics); class times come from classes.json.
-import { h, card, head, num, until } from "../ui.js";
+// Academics — opened from the CAREER tab: Canvas homework to-do, test calendar, grades, the weekly class
+// schedule and the degree plan. Data: Oracle pulls Canvas every 30 min (snapshot.academics); class times
+// come from classes.json.
+import { h, card, num, until } from "../ui.js";
 import { degreeSection } from "./degree.js";
+import { finalsSection, nextFinal } from "./finals.js";
 
 const DAYS = [["M", "Mon"], ["T", "Tue"], ["W", "Wed"], ["R", "Thu"], ["F", "Fri"]];
 const KIND_CLASS = { exam: "short", quiz: "flag", due: "", done: "long" };
@@ -116,28 +118,40 @@ function weekCard(ac) {
         c.room ? h("span", { class: "muted" }, c.room) : null))))));
 }
 
-export default {
-  id: "academics", label: "ACADEMICS",
-  render(view, snap) {
-    const ac = snap.academics || { status: "no_token" };
-    const ok = ac.status === "ok";
-    const next = ok ? (ac.tests.find(t => t.kind === "exam") || ac.tests[0]) : null;
-    view.append(head("Fall 2026", next ? `${next.course} in ${daysUntil(next.due)}d` : "Penn State", "Academics",
-      ok ? `From Canvas · synced ${new Date(ac.fetched_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${ac.warning ? ` · ${ac.warning}` : ""}`
-        : "Homework, tests, grades and your class schedule, straight from Canvas."));
-    if (!ok) {
-      view.append(setup(ac), h("div", { style: "margin-top:14px" }, weekCard(ac)));
-      const dg = degreeSection(snap.degree); if (dg) view.append(dg);
-      return ac.status === "error" ? `Canvas is refusing me, sir. ${ac.error}` : "Canvas isn't connected yet, sir. I need an access token.";
-    }
-    view.append(
-      h("div", { class: "grid g-3" }, nextTestCard(ac.tests), workloadCard(ac), todayCard(ac)),
-      h("div", { class: "grid g-hero", style: "margin-top:14px" }, todoCard(ac), gradesCard(ac, snap.grades)),
-      h("div", { class: "grid g-hero", style: "margin-top:14px" }, monthCard(ac), testsCard(ac.tests)),
-      h("div", { style: "margin-top:14px" }, inboxCard(ac)),
-      h("div", { style: "margin-top:14px" }, weekCard(ac)));
+// The next exam on Canvas, or the next final while finals are on; the career overview shows it too.
+export function nextExam(snap) {
+  const ac = snap.academics || {};
+  const ahead = x => new Date(x.due) > new Date();  // an exam earlier today is already over
+  const t = ac.status === "ok" ? (ac.tests.find(x => x.kind === "exam" && ahead(x)) || ac.tests.find(ahead)) : null;
+  if (t) return { course: t.course, title: t.title, due: t.due, days: daysUntil(t.due) };
+  const f = nextFinal(snap.finals);
+  return f ? { course: f.course, title: f.what, due: f.start, days: daysUntil(f.start) } : null;
+}
+
+// Appends the full academics view to `view`; returns a one-line summary.
+export function renderAcademics(view, snap) {
+  const ac = snap.academics || { status: "no_token" };
+  const ok = ac.status === "ok";
+  const next = ok ? (ac.tests.find(t => t.kind === "exam") || ac.tests[0]) : null;
+  const final = nextFinal(snap.finals);
+  const fin = finalsSection(snap.finals);
+  view.append(h("p", { class: "cr-meta" }, ok
+    ? `From Canvas · synced ${new Date(ac.fetched_at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}${ac.warning ? ` · ${ac.warning}` : ""}`
+    : "Homework, tests, grades and your class schedule, straight from Canvas."));
+  if (fin) view.append(fin);
+  if (!ok) {
+    view.append(setup(ac), h("div", { style: "margin-top:14px" }, weekCard(ac)));
     const dg = degreeSection(snap.degree); if (dg) view.append(dg);
-    if (ac.missing) return `${ac.missing} assignment${ac.missing === 1 ? " is" : "s are"} missing, sir. I'd start there.`;
-    return next ? `${next.course} ${next.title} is in ${daysUntil(next.due)} days, sir.` : "Nothing urgent on the academic front, sir.";
-  },
-};
+    return ac.status === "error" ? `Canvas is refusing me, sir. ${ac.error}` : "Canvas isn't connected yet, sir. I need an access token.";
+  }
+  view.append(
+    h("div", { class: "grid g-3", style: fin ? "margin-top:22px" : null }, nextTestCard(ac.tests), workloadCard(ac), todayCard(ac)),
+    h("div", { class: "grid g-hero", style: "margin-top:14px" }, todoCard(ac), gradesCard(ac, snap.grades)),
+    h("div", { class: "grid g-hero", style: "margin-top:14px" }, monthCard(ac), testsCard(ac.tests)),
+    h("div", { style: "margin-top:14px" }, inboxCard(ac)),
+    h("div", { style: "margin-top:14px" }, weekCard(ac)));
+  const dg = degreeSection(snap.degree); if (dg) view.append(dg);
+  if (ac.missing) return `${ac.missing} assignment${ac.missing === 1 ? " is" : "s are"} missing, sir. I'd start there.`;
+  if (next) return `${next.course} ${next.title} is in ${daysUntil(next.due)} days, sir.`;
+  return final ? `Your ${final.course} ${final.what.toLowerCase()} is in ${daysUntil(final.start)} days, sir. The plan is at the top.` : "Nothing urgent on the academic front, sir.";
+}

@@ -12,7 +12,6 @@ const POLL_MS = 20_000;  // balances, prices and the live equity line all refres
 const CARD_PADDING = 56;  // main + card padding per side (desktop); CSS scales the rest
 let timer = null;
 let live = null;
-let coinbase = null;  // {…summary} or {error}
 let firstDraw = true;  // build the chart once per visit; later draws reuse it (keeps zoom/scroll)
 
 // Traders whose calls you follow. Dr. Profit's Telegram calls also feed the PAIS listener on Oracle.
@@ -25,24 +24,29 @@ const SOURCES = [
 ];
 
 
-// Whole-portfolio view: Yubit (live if priced) + Coinbase, against the combined month start.
-function portfolio(r, y) {
-  const cb = coinbase && !coinbase.error ? coinbase : null;
-  if (!cb || cb.month_start == null || r.month_start == null) {
-    return { combined: false, ...y, month_start: r.month_start, yubit: y };
-  }
-  const start = r.month_start + cb.month_start;
-  const equity = (y.equity || 0) + cb.total;
-  const target = r.target_pct || 20;
-  const withdrawn = r.external_out || 0;  // money taken out of the portfolio still counts as earned
-  const mtd = ((equity + withdrawn) / start - 1) * 100;
-  const targetBalance = start * (1 + target / 100);
+// Money Taran added to (+) or took out of (−) Yubit by time `ms`. Dollar figures are shown net of it,
+// so a deposit never looks like trading profit; percentages stay on the real capital.
+function addedBy(r, ms = Date.now()) {
+  return (r.capital_flows || []).reduce((sum, f) => (Date.parse(f.at) <= ms ? sum + f.amount : sum), 0);
+}
+
+const monthStartMs = month => new Date(`${month}-01T00:00:00`).getTime();
+
+// Yubit account view (live if priced). Equity, month start and target are net of money added;
+// MTD, progress and "to go" come from the real numbers, so they don't change.
+function yubitView(r, y) {
+  const added = addedBy(r);
+  const equity = y.equity == null ? null : y.equity - added;
   return {
-    combined: true, yubit: y, coinbase: cb, month_start: start, equity, mtd_pct: mtd,
-    unrealized_pnl: (y.unrealized_pnl || 0) + (cb.unrealized_pnl || 0),
-    progress: mtd / target, hit: mtd >= target, target_balance: targetBalance,
-    remaining_usd: Math.max(0, targetBalance - equity - withdrawn), positions: y.positions,
+    ...y, yubit: y, added, equity,
+    month_start: r.month_start == null ? null : r.month_start - addedBy(r, monthStartMs(r.month)),
+    target_balance: equity == null || y.remaining_usd == null ? y.target_balance - added : equity + y.remaining_usd,
   };
+}
+
+function addedNote(r, ms) {
+  const a = addedBy(r, ms);
+  return a ? ` · excludes ${money(Math.abs(a))} ${a > 0 ? "you added" : "you took out"}` : "";
 }
 
 function liveBadge(r) {
@@ -53,7 +57,7 @@ function liveBadge(r) {
 function hero(r, v) {
   return h("section", { class: `card roi-hero ${v.hit ? "win" : ""}` },
     h("div", {},
-      h("div", { class: "kpi-label" }, `${v.combined ? "Entire portfolio" : "Yubit"} · ${new Date(`${r.month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })} · month to date`),
+      h("div", { class: "kpi-label" }, `Yubit · ${new Date(`${r.month}-01T12:00:00`).toLocaleDateString(undefined, { month: "long", year: "numeric" })} · month to date`),
       h("div", { class: `kpi-value hero ${v.mtd_pct >= 0 ? "up" : "down"}` }, pct(v.mtd_pct, 2)),
       h("div", { class: "kpi-sub" }, v.hit
         ? `Goal of +${r.target_pct}% cleared by ${num(v.mtd_pct - r.target_pct, 1)} points.`
@@ -67,56 +71,19 @@ function tiles(r, v) {
   const tile = (label, value, sub, cls = "") => card(label, h("div", {},
     h("div", { class: `kpi-value ${cls}` }, value), sub ? h("div", { class: "kpi-sub" }, sub) : null));
   return h("div", { class: "grid g-4" },
-    tile("Month start", money(v.month_start),
-      v.combined ? `Yubit ${money(r.month_start, 0)} + Coinbase ${money(v.coinbase.month_start, 0)}` : `from ${r.month_start_source}`),
-    tile("Equity", money(v.equity), v.combined ? (live ? "Yubit live + Coinbase" : "Yubit daily read + Coinbase") : (live ? "balance + live open P/L" : "at last daily read")),
-    tile("Open P/L", money(v.unrealized_pnl), `${(v.positions || []).length} Yubit positions${v.combined ? " + Coinbase" : ""}`, (v.unrealized_pnl || 0) >= 0 ? "up" : "down"),
+    tile("Month start", money(v.month_start), `from ${r.month_start_source}${addedNote(r, monthStartMs(r.month))}`),
+    tile("Equity", money(v.equity), `${live ? "balance + live open P/L" : "at last daily read"}${addedNote(r)}`),
+    tile("Open P/L", money(v.unrealized_pnl), `${(v.positions || []).length} Yubit positions`, (v.unrealized_pnl || 0) >= 0 ? "up" : "down"),
     tile("Target balance", money(v.target_balance), v.hit ? "reached" : `${money(v.remaining_usd)} to go`));
 }
 
-// Money moved between accounts isn't a gain or loss: add back what an account sent, subtract what it received.
+// Money moved in or out of Yubit isn't a gain or loss: returns add back what left and subtract what came in.
 function transferNote(r) {
-  const t = r.transfers || [];
+  const t = (r.transfers || []).filter(x => x.from === "yubit" || x.to === "yubit");
   if (!t.length) return null;
   return h("p", { class: "kpi-sub" }, t.map(x =>
-    `${day(x.date)}: moved ${money(x.amount)} from ${x.from} to ${x.to}. ${x.note || ""}`).join(" "),
-    " Returns add back money sent out and subtract money received, so moving money is never a gain or loss.");
-}
-
-function accountsCard(r, v) {
-  if (!v.combined) return null;
-  const out = r.transfers_out || 0;
-  const row = (name, start, now, flow) => {
-    const ret = ((now + flow) / start - 1) * 100;
-    return [h("strong", {}, name), money(start), money(now),
-      flow ? h("span", { class: "muted" }, `${flow > 0 ? "+" : "−"}${money(Math.abs(flow))} ${flow > 0 ? "sent" : "received"}`) : "—",
-      h("span", { class: ret >= 0 ? "up" : "down" }, pct(ret))];
-  };
-  return card("All trading accounts", h("div", {}, table(["Account", "Month start", "Now", "Transfers", "Return"], [
-    row("Yubit", r.month_start, v.yubit.equity, out),
-    row("Coinbase", v.coinbase.month_start, v.coinbase.total, r.coinbase_transfers_out ?? -out),
-    [h("strong", {}, "Combined"), h("strong", {}, money(v.month_start)), h("strong", {}, money(v.equity)),
-      r.external_out ? h("span", { class: "muted" }, `+${money(r.external_out)} withdrawn`) : "internal",
-      h("strong", { class: v.mtd_pct >= 0 ? "up" : "down" }, pct(v.mtd_pct))],
-  ], { numeric: [1, 2, 3, 4] }), transferNote(r)), { cls: "hud" });
-}
-
-function coinbaseCard() {
-  if (!coinbase) return card("Coinbase", h("p", { class: "empty" }, "Loading Coinbase…"));
-  if (coinbase.error) return card("Coinbase", h("p", { class: "err" }, coinbase.error), { cls: "alert" });
-  const c = coinbase;
-  const stat = (label, value, cls = "") => h("div", {}, h("div", { class: "kpi-label" }, label), h("div", { class: `kpi-value ${cls}` }, value));
-  return card(`Coinbase · ${c.portfolio} portfolio`, h("div", {},
-    h("div", { class: "grid g-4" }, stat("Total", money(c.total)), stat("Cash", money(c.cash)),
-      stat("Stocks", money(c.stocks)), stat("Open P/L", money(c.unrealized_pnl), c.unrealized_pnl >= 0 ? "up" : "down")),
-    h("div", { style: "margin-top:14px" }, table(["Holding", "Type", "Qty", "Avg cost", "Price", "Value", "P/L"],
-      c.holdings.map(x => [h("strong", {}, x.name), x.kind, x.kind === "cash" ? "—" : num(x.qty, x.kind === "crypto" ? 6 : 2),
-        x.avg_entry ? money(x.avg_entry) : "—", x.price ? money(x.price) : "—", money(x.value),
-        x.kind === "cash" ? "—" : h("span", { class: x.unrealized_pnl >= 0 ? "up" : "down" }, money(x.unrealized_pnl))]),
-      { numeric: [2, 3, 4, 5, 6] })),
-    c.excluded ? h("p", { class: "kpi-sub" }, `Total is yours only: ${money(c.total_raw)} in the account minus ${money(c.excluded)} that isn't yours`) : null,
-    h("p", { class: "kpi-sub" }, `View-only key · refreshed ${new Date(c.as_of).toLocaleTimeString()}`
-      + (c.derivatives ? ` · ${c.derivatives} futures positions` : ""))), { cls: "hud" });
+    `${day(x.date)}: ${money(x.amount)} ${x.to === "yubit" ? "moved into" : "moved out of"} Yubit.`).join(" "),
+    " Returns add back money moved out and subtract money moved in, so it's never a gain or loss.");
 }
 
 function sourcesCard() {
@@ -167,11 +134,16 @@ function positionsTable(positions, x) {
 }
 
 function monthsCard(r, v) {
-  // Yubit only, every row: past months exist only for Yubit, so the live row must match them.
+  // Yubit only. Dollar columns are net of money added by then; returns use the real numbers.
+  const next = m => { const [y, mo] = m.split("-").map(Number); return monthStartMs(mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, "0")}`); };
   return card("Months · Yubit account", (r.history || []).length
-    ? table(["Month", "Start", "End", "Return"], r.history.map(m => m.month === r.month && v.yubit?.equity != null && r.month_start
-      ? [`${m.month} (now)`, money(r.month_start, 0), money(v.yubit.equity, 0), pct(((v.yubit.equity + (r.transfers_out || 0)) / r.month_start - 1) * 100)]
-      : [m.month, money(m.start, 0), money(m.end, 0), pct(m.return_pct)]), { numeric: [1, 2, 3] })
+    ? table(["Month", "Start", "End", "Return"], r.history.map(m => {
+      const start = m.start - addedBy(r, monthStartMs(m.month));
+      if (m.month === r.month && v.yubit?.equity != null && r.month_start) {
+        return [`${m.month} (now)`, money(start, 0), money(v.equity, 0), pct(((v.yubit.equity + (r.transfers_out || 0)) / r.month_start - 1) * 100)];
+      }
+      return [m.month, money(start, 0), money(m.end - addedBy(r, next(m.month) - 1), 0), pct(m.return_pct)];
+    }), { numeric: [1, 2, 3] })
     : h("p", { class: "empty" }, "History starts this month."));
 }
 
@@ -179,8 +151,10 @@ function overview(r, v, snap) {
   const out = [hero(r, v)];
   if (live?.flags?.length) out.push(card("Heads up", h("ul", { class: "report" }, live.flags.map(f => h("li", {}, f))), { cls: "alert" }));
   out.push(tiles(r, v), equityCard(v, { first: firstDraw }),
-    h("p", { class: "kpi-sub chart-note" }, "Rebuilt from Yubit fills and ledgers, pinned to each real daily read, plus Coinbase. "
-      + "Moving money between your accounts doesn't move this line."));
+    h("p", { class: "kpi-sub chart-note" }, "Yubit futures + CFD equity, rebuilt from Yubit fills and ledgers and pinned to each real read. "
+      + `Shown net of money you moved in or out (${money(v.added)} net: `
+      + (r.capital_flows || []).map(f => `${f.amount > 0 ? "+" : "−"}${money(Math.abs(f.amount), 0)} on ${day(f.at)}`).join(", ")
+      + "), so the line is trading only."));
   firstDraw = false;
   out.push(card(`Open positions · ${(v.positions || []).length} on Yubit`, h("div", {}, positionsTable(v.positions || [], snap.exit_plans),
     live?.unpriced?.length ? h("p", { class: "kpi-sub" }, `* no live price for ${live.unpriced.join(", ")}; showing the last Yubit read`) : null)));
@@ -188,7 +162,8 @@ function overview(r, v, snap) {
 }
 
 function accounts(r, v) {
-  return [accountsCard(r, v), h("div", { class: "grid g-hero" }, coinbaseCard(), monthsCard(r, v)), sourcesCard()];
+  const moves = transferNote(r);
+  return [monthsCard(r, v), moves ? card("Money in and out of Yubit", moves) : null, sourcesCard()];
 }
 
 function sectionNav(view, snap, v) {
@@ -227,7 +202,7 @@ function draw(view, snap) {
     ? { ...live, equity: live.equity_usd }
     : { equity: r.equity, unrealized_pnl: r.unrealized_pnl, positions: r.positions, mtd_pct: r.mtd_pct,
         progress: r.progress, hit: r.hit, target_balance: r.target_balance, remaining_usd: r.remaining_usd };
-  const v = portfolio(r, y);
+  const v = yubitView(r, y);
   if (!SECTIONS.some(s => s.id === section)) section = "overview";
   const body = section === "exits" ? exitSection(snap.exit_plans, v.positions)
     : section === "calendar" ? calendarSection(snap.exit_plans, v.positions)
@@ -238,7 +213,7 @@ function draw(view, snap) {
 
 function line(r, v) {
   if (v.mtd_pct == null) return "I'll have this month's figures after the next morning run, sir.";
-  const tail = `${v.combined ? "across the whole portfolio " : ""}${live ? "at live prices" : "as of this morning's read"}`;
+  const tail = live ? "at live prices" : "as of this morning's read";
   return v.hit
     ? `You're up ${Math.round(v.mtd_pct)} percent this month ${tail}, sir. The 20 percent goal is behind you.`
     : `Up ${v.mtd_pct.toFixed(1)} percent this month ${tail}, with ${r.days_left} days left.`;
@@ -247,17 +222,16 @@ function line(r, v) {
 let announce = false;
 
 async function refresh(view, snap) {
-  const [liveRes, cbRes] = await Promise.allSettled([api("/live"), api("/coinbase")]);
-  if ([liveRes, cbRes].some(r => r.status === "rejected" && r.reason?.message === "locked")) return;
+  const [liveRes] = await Promise.allSettled([api("/live")]);
+  if (liveRes.status === "rejected" && liveRes.reason?.message === "locked") return;
   live = liveRes.status === "fulfilled" ? liveRes.value : null;  // fall back to the daily read, never mixed numbers
-  coinbase = cbRes.status === "fulfilled" ? cbRes.value : { error: cbRes.reason?.message || "Coinbase unavailable" };
   if (!view.isConnected) return;
   draw(view, snap);
   if (announce) {
     announce = false;
     const r = snap?.roi || {};
     const y = live ? { ...live, equity: live.equity_usd } : { ...r };
-    say(line(r, portfolio(r, y)));
+    say(line(r, yubitView(r, y)));
   }
 }
 

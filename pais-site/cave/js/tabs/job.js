@@ -1,7 +1,8 @@
-// 03 JOB — end goal: a Summer 2027 internship offer, tracked straight from Gmail
+// Job hunt — opened from the CAREER tab. Tracked straight from Gmail
 // (application confirmations, assessments, interviews, rejections, offers).
-import { h, card, head, num, day, when, ago, meter, barChart, table } from "../ui.js";
+import { h, card, num, day, when, ago, meter, barChart, table } from "../ui.js";
 import { readAloud } from "../alfred.js";
+import { inPlayCard } from "./in_play.js";
 
 const STAGE_LABEL = { submitted: "Applied", assessment: "Assessment", interview: "Interview", rejected: "Rejected", offer: "Offer" };
 const STAGE_CLASS = { submitted: "", assessment: "flag", interview: "long", rejected: "short", offer: "long" };
@@ -58,44 +59,43 @@ function newsCard(snap) {
     h("ol", { class: "news" }, items), learn), { action: btn });
 }
 
-export default {
-  id: "job", label: "JOB",
-  leave() { if (stop) stop(); },  // stop reading when switching tabs
-  render(view, snap) {
-    const j = snap.job || {};
-    const g = j.goals || {};
-    view.append(head("End goal", j.days_to_deadline != null ? `${j.days_to_deadline} days left` : "Summer 2027", j.target || "Land the internship",
-      j.status === "ok" ? `Tracked from Gmail · last scan ${ago(j.scanned_at)} · deadline ${day(j.deadline)}` : `Deadline ${day(j.deadline)}`));
-    view.append(h("div", { style: "margin-bottom:14px" }, newsCard(snap)));
-    if (j.status === "gmail_error") {
-      view.append(notConnected(j));
-      return "I can't reach your Gmail, sir. The app password needs replacing.";
-    }
-    if (j.status !== "ok") {
-      view.append(card("Job", h("p", { class: "err" }, j.error || "No data yet.")));
-      return "The job tracker isn't reporting, sir.";
-    }
-    const c = j.counts;
-    view.append(h("div", { class: "grid g-3" },
-      card("Applications", meter("Confirmed by email", num(c.applications), num(g.applications_goal), c.applications / (g.applications_goal || 1),
-        { sub: `${num(j.applied_this_week)} this week · ${num(c.active)} still open` }), { cls: "hud" }),
-      card("Interviews", meter("Reached", num(c.interviews), num(g.interviews_goal), c.interviews / (g.interviews_goal || 1),
-        { sub: `${num(c.assessments)} assessments · ${num(c.rejections)} rejections` }), { cls: "hud" }),
-      card("Offers", meter("Received", num(c.offers), num(g.offers_goal), c.offers / (g.offers_goal || 1),
-        { sub: c.offers >= (g.offers_goal || 1) ? "Mission accomplished." : "The one that counts." }), { cls: "hud" })));
-    const weekly = (j.weekly || []).map((w, i, arr) => ({ label: `Week of ${day(w.week)}`, value: w.applied, current: i === arr.length - 1 }));
-    view.append(h("div", { class: "grid g-hero", style: "margin-top:14px" },
-      card("Latest from your inbox", (j.recent || []).length
-        ? table(["When", "Company", "Update", "Subject"], j.recent.map(e => [day(e.date), h("strong", {}, e.company), stageTag(e.stage), e.subject]))
-        : h("p", { class: "empty" }, "No application emails in the last 6 months.")),
-      card("New applications per week", h("div", {}, barChart(weekly, { label: "Applications per week", format: v => `${v} applications` }),
-        h("div", { class: "axis-note" }, h("span", {}, day(j.weekly?.[0]?.week)), h("span", {}, "this week"))))));
-    view.append(h("div", { style: "margin-top:14px" }, card(`Every company · ${(j.companies || []).length}`, (j.companies || []).length
-      ? table(["Company", "Status", "Furthest stage", "Last email", "Latest subject"],
-        j.companies.map(r => [h("strong", {}, r.company), stageTag(r.stage), STAGE_LABEL[r.reached], when(r.last), r.subject]))
-      : h("p", { class: "empty" }, "Nothing yet."))));
-    return c.interviews
-      ? `${c.interviews} interviews reached, sir, and ${c.active} applications still open.`
-      : `${c.applications} applications confirmed and ${c.active} still open, sir. The first interview is the one to chase.`;
-  },
-};
+export function stopReading() { if (stop) stop(); }  // the career tab calls this when you leave it
+
+// Appends the full job tracker to `view`; returns a one-line summary.
+export function renderJob(view, snap) {
+  const j = snap.job || {};
+  const g = j.goals || {};
+  view.append(h("p", { class: "cr-meta" }, j.status === "ok" ? `Tracked from Gmail · last scan ${ago(j.scanned_at)}` : "Tracked from Gmail"));
+  if (j.status === "gmail_error") {
+    view.append(notConnected(j));
+    return "I can't reach your Gmail, sir. The app password needs replacing.";
+  }
+  if (j.status !== "ok") {
+    view.append(card("Job", h("p", { class: "err" }, j.error || "No data yet.")));
+    return "The job tracker isn't reporting, sir.";
+  }
+  const c = j.counts;
+  view.append(h("div", { style: "margin-bottom:14px" }, inPlayCard(snap)));
+  view.append(h("div", { class: "grid g-3" },
+    card("Applications", meter("Confirmed by email", num(c.applications), num(g.applications_goal), c.applications / (g.applications_goal || 1),
+      { sub: `${num(j.applied_this_week)} this week · ${num(c.active)} still open` }), { cls: "hud" }),
+    card("Interviews", meter("Reached", num(c.interviews), num(g.interviews_goal), c.interviews / (g.interviews_goal || 1),
+      { sub: `${num(c.assessments)} assessments · ${num(c.rejections)} rejections` }), { cls: "hud" }),
+    card("Offers", meter("Received", num(c.offers), num(g.offers_goal), c.offers / (g.offers_goal || 1),
+      { sub: c.offers >= (g.offers_goal || 1) ? "Mission accomplished." : "The one that counts." }), { cls: "hud" })));
+  const weekly = (j.weekly || []).map((w, i, arr) => ({ label: `Week of ${day(w.week)}`, value: w.applied, current: i === arr.length - 1 }));
+  view.append(h("div", { class: "grid g-hero", style: "margin-top:14px" },
+    card("Latest from your inbox", (j.recent || []).length
+      ? table(["When", "Company", "Update", "Subject"], j.recent.map(e => [day(e.date), h("strong", {}, e.company), stageTag(e.stage), e.subject]))
+      : h("p", { class: "empty" }, "No application emails in the last 6 months.")),
+    card("New applications per week", h("div", {}, barChart(weekly, { label: "Applications per week", format: v => `${v} applications` }),
+      h("div", { class: "axis-note" }, h("span", {}, day(j.weekly?.[0]?.week)), h("span", {}, "this week"))))));
+  view.append(h("div", { style: "margin-top:14px" }, card(`Every company · ${(j.companies || []).length}`, (j.companies || []).length
+    ? table(["Company", "Status", "Furthest stage", "Last email", "Latest subject"],
+      j.companies.map(r => [h("strong", {}, r.company), stageTag(r.stage), STAGE_LABEL[r.reached], when(r.last), r.subject]))
+    : h("p", { class: "empty" }, "Nothing yet."))));
+  view.append(h("div", { style: "margin-top:14px" }, newsCard(snap)));
+  return c.interviews
+    ? `${c.interviews} interviews reached, sir, and ${c.active} applications still open.`
+    : `${c.applications} applications confirmed and ${c.active} still open, sir. The first interview is the one to chase.`;
+}

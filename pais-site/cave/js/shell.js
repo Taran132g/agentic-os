@@ -33,6 +33,10 @@ export function startShell({ tabs, nav, view, stale, onShow = () => {}, numberin
 
   function markSelected(tab) {
     nav.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.id === tab.id)));
+    const sel = [...nav.children].find(b => b.dataset.id === tab.id);  // on phones the strip scrolls; keep the open tab in view
+    if (sel && (sel.offsetLeft < nav.scrollLeft || sel.offsetLeft + sel.offsetWidth > nav.scrollLeft + nav.clientWidth)) {
+      nav.scrollLeft = sel.offsetLeft - 16;
+    }
   }
 
   nav.replaceChildren(...tabs.map((t, i) => h("button", {

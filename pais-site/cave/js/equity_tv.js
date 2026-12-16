@@ -1,4 +1,4 @@
-// Trading-style portfolio equity chart (TradingView Lightweight Charts, vendored under /cave/vendor, Apache-2.0).
+// Trading-style Yubit equity chart (TradingView Lightweight Charts, vendored under /cave/vendor, Apache-2.0).
 // One persistent instance: 20 s refreshes update the data without resetting zoom/scroll.
 import { api, h, money } from "./ui.js";
 
@@ -29,7 +29,7 @@ function build() {
   const tfBar = h("div", { class: "tv-tfs", role: "group", "aria-label": "Timeframe" });
   const card = h("section", { class: "card tv-card" },
     h("div", { class: "tv-head" },
-      h("div", {}, h("h2", { class: "sect" }, "Portfolio equity"), legend),
+      h("div", {}, h("h2", { class: "sect" }, "Yubit equity"), legend),
       tfBar),
     host);
   host.append(months);

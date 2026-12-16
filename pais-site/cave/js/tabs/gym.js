@@ -1,7 +1,11 @@
-// 04 GYM — training and recovery from the Fitbit Air (weekly Google Health Takeout import).
+// 04 GYM — training and recovery from the Fitbit Air (hourly Google Health API sync, weekly Takeout for Readiness),
+// plus the strength log (tabs/strength.js).
 // Workouts are detected from heart rate, steps are corrected for time the band was off, and every label is
 // spelled out in plain words (no HRV / bpm / AZM) so the page reads at a glance.
 import { h, card, head, num, day, meter, barChart, lineChart, table, errorCard } from "../ui.js";
+import { strengthSection } from "./strength.js";
+import { gymCalendar } from "./gym_calendar.js";
+import { athleticCard } from "./athletic.js";
 
 const TONE_LABEL = { act: "Do this", watch: "Keep an eye on", good: "On track" };
 // [key, label, unit, decimals, direction: +1 higher is better, -1 lower is better]
@@ -26,9 +30,9 @@ function awaiting(g) {
         ["Steps", `${num(goals.steps_per_day)} a day`], ["Sleep", `${goals.sleep_hours} hours a night`]].map(([l, v]) =>
         h("div", {}, h("div", { class: "kpi-label" }, l), h("div", { class: "kpi-value" }, v))))),
     h("div", { style: "margin-top:14px" }, card("How your data gets here", h("ol", { class: "how" },
-      h("li", {}, "Every Sunday, Claude downloads the ready Google Health export from Takeout and requests the next one."),
-      h("li", {}, "Your Mac imports it: daily numbers, plus workouts detected from your heart rate."),
-      h("li", {}, "This tab fills in within 15 minutes of the import.")))),
+      h("li", {}, "Every hour, your Mac pulls the last 3 days from the Google Health API: steps, sleep, heart rate, workouts."),
+      h("li", {}, "The weekly Google Health export from Takeout adds Daily Readiness and sleep score, which the API doesn't share."),
+      h("li", {}, "This tab updates within a few minutes of each pull.")))),
   ];
 }
 
@@ -115,38 +119,67 @@ function workoutTable(list) {
     { numeric: [3, 4, 5] });
 }
 
+const SECTIONS = [["gym-calendar", "Calendar"], ["gym-athletic", "Athleticism"], ["gym-strength", "Strength"],
+  ["gym-recovery", "Recovery"], ["gym-trends", "Trends"], ["gym-workouts", "Workouts"]];
+
+function sectionNav(present) {
+  return h("nav", { class: "gym-nav", "aria-label": "Gym sections" }, SECTIONS.filter(([id]) => present.has(id)).map(([id, label]) =>
+    h("a", { href: `#${id}`, onclick: e => { e.preventDefault(); document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" }); } }, label)));
+}
+
+const section = (id, title, ...kids) => h("section", { class: "gym-section", id }, h("h2", { class: "section-h" }, title), ...kids);
+
+// Athleticism re-renders in place when a lift is logged (the lift API returns the new score)
+function athleticSlot(initial) {
+  const slot = h("div", {}, athleticCard(initial));
+  return { node: slot, update: a => slot.replaceChildren(athleticCard(a)) };
+}
+
 export default {
   id: "gym", label: "GYM",
   render(view, snap) {
     const g = snap.gym || {};
     view.append(head("Training", "Fitbit Air", "Gym tracker & goals",
-      g.status === "ok" ? `${g.days_logged} days of data · most recent ${day(g.latest?.date)}` : "Waiting on the first Fitbit export."));
+      g.status === "ok" ? `${g.days_logged} days of data · updated hourly · most recent ${day(g.latest?.date)}` : "Waiting on the first Fitbit sync."));
     if (g.status === "error") { view.append(errorCard("Gym", g.error)); return "The Fitbit feed is down, sir."; }
+    const ath = athleticSlot(snap.athletic);
+    const strength = strengthSection(snap.lifts, ath.update);
     if (g.status !== "ok") {
-      view.append(...awaiting(g));
-      return "No readings yet, sir. Your first Fitbit export arrives after Sunday's sync.";
+      view.append(sectionNav(new Set(["gym-athletic", "gym-strength"])), ath.node, strength, ...awaiting(g));
+      return "No Fitbit readings yet, sir. Your strength log is ready.";
     }
     const w = g.this_week, goals = g.goals, p = g.progress, panels = g.coach?.panels || {};
-    // Meters cover the 7 days ending at the last full day in the latest export (data arrives weekly).
+    // Meters cover the 7 days ending at the last full day of data (today is still filling in, so it is skipped).
     const span = w.end ? `${day(w.week)} – ${day(w.end)}` : "This week";
     const coach = coachCard(g.coach);
-    if (coach) view.append(h("div", { style: "margin-bottom:14px" }, coach));
-    view.append(h("div", { class: "grid g-4" },
-      card("Workouts", meter(span, num(w.workouts), num(goals.workouts_per_week), p.workouts, { sub: `${num(w.workout_minutes)} minutes trained · walks not counted` }), { cls: "hud" }),
-      card("Active zone minutes", meter(span, num(w.azm), num(goals.active_zone_min_per_week), p.azm, { sub: "Minutes with your heart rate up" }), { cls: "hud" }),
-      card("Steps", meter(`Daily average · ${span}`, num(w.steps_avg), num(goals.steps_per_day), p.steps, { sub: `${g.steps_streak} days in a row at goal` }), { cls: "hud" }),
-      card("Sleep", meter(`Nightly average · ${span}`, hours(w.sleep_avg), `${goals.sleep_hours} hours`, p.sleep), { cls: "hud" })));
     const sleep = sleepPanel(panels.sleep_schedule), wear = wearPanel(panels.wear);
-    if (sleep) view.append(h("div", { style: "margin-top:14px" }, sleep));
     const trio = [loadPanel(panels.training_load), fitnessPanel(panels.cardio_fitness), tempPanel(panels.skin_temperature)].filter(Boolean);
-    if (trio.length) view.append(h("div", { class: "grid g-3", style: "margin-top:14px" }, ...trio));
-    if (wear) view.append(h("div", { style: "margin-top:14px" }, wear));
     const weeks = g.weeks.map((wk, i, arr) => ({ label: `Week of ${day(wk.week)}`, value: wk.workouts, current: i === arr.length - 1 }));
     const azm = g.weeks.map((wk, i, arr) => ({ label: `Week of ${day(wk.week)}`, value: wk.azm, current: i === arr.length - 1 }));
-    view.append(h("div", { class: "grid g-hero", style: "margin-top:14px" },
-      card("Workouts per week · gold means goal met", barChart(weeks, { goal: goals.workouts_per_week, label: "Workouts per week", format: v => `${v} workouts` })),
-      card("Active zone minutes per week", barChart(azm, { goal: goals.active_zone_min_per_week, label: "Active zone minutes per week", format: v => `${v} minutes` }))));
-    view.append(h("div", { style: "margin-top:14px" }, card("Recent workouts", workoutTable(g.workouts || []))));
+
+    view.append(
+      sectionNav(new Set(SECTIONS.map(([id]) => id))),
+      gymCalendar(g),
+      ath.node,
+      strength,
+      section("gym-recovery", "Recovery & this week",
+        coach,
+        h("div", { class: "grid g-4", style: coach ? "margin-top:14px" : "" },
+          card("Workouts", meter(span, num(w.workouts), num(goals.workouts_per_week), p.workouts, { sub: `${num(w.workout_minutes)} minutes trained · walks not counted` }), { cls: "hud" }),
+          card("Active zone minutes", meter(span, num(w.azm), num(goals.active_zone_min_per_week), p.azm, { sub: "Minutes with your heart rate up" }), { cls: "hud" }),
+          card("Steps", meter(`Daily average · ${span}`, num(w.steps_avg), num(goals.steps_per_day), p.steps, { sub: `${g.steps_streak} days in a row at goal` }), { cls: "hud" }),
+          card("Sleep", meter(`Nightly average · ${span}`, hours(w.sleep_avg), `${goals.sleep_hours} hours`, p.sleep), { cls: "hud" })),
+        sleep ? h("div", { style: "margin-top:14px" }, sleep) : null),
+      section("gym-trends", "Trends",
+        trio.length ? h("div", { class: "grid g-3" }, ...trio) : null,
+        h("div", { class: "grid g-hero", style: "margin-top:14px" },
+          card("Workouts per week · gold means goal met", barChart(weeks, { goal: goals.workouts_per_week, label: "Workouts per week", format: v => `${v} workouts` })),
+          card("Active zone minutes per week", barChart(azm, { goal: goals.active_zone_min_per_week, label: "Active zone minutes per week", format: v => `${v} minutes` }))),
+        wear ? h("div", { style: "margin-top:14px" }, wear) : null),
+      section("gym-workouts", "Workouts", card("Recent workouts", workoutTable(g.workouts || []))));
+
+    const a = snap.athletic;
+    if (a?.status === "ok") return `Athleticism ${a.score} out of 100, sir. ${a.band}.`;
     const top = g.coach?.insights?.[0];
     if (top?.tone === "act") return `${top.title}, sir. ${top.action.split(". ")[0]}.`;
     const left = Math.max(0, goals.workouts_per_week - w.workouts);
