@@ -115,3 +115,7 @@ cover_letter.*
 .env.bak*
 *.bak-20*
 *.pre-*.bak
+
+# trader watch: collected posts, ledger, paid-channel ids, session
+data/trader_watch/
+trader_watch/traders.json

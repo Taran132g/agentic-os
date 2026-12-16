@@ -1,0 +1,360 @@
+<title>Trader Council Backtest</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,500..800&family=IBM+Plex+Mono:wght@400;500&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+<style>
+:root {
+  --ground: #f1f2ee; --surface: #fafaf7; --ink: #141a17; --ink-2: #4c5650; --ink-3: #7a837e;
+  --rule: #d6dbd3; --rule-2: #e6e9e2; --accent: #1d4a73; --accent-soft: #dbe6f0;
+  --pos: #1c7a4c; --neg: #b03a2e; --pos-soft: #dcefe4; --neg-soft: #f6e0dc;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --ref: #8b908c;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --body: "Source Serif 4", Georgia, "Times New Roman", serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #111513; --surface: #181d1a; --ink: #edf0eb; --ink-2: #b4bcb6; --ink-3: #848d87;
+    --rule: #2c332f; --rule-2: #222825; --accent: #8db6e4; --accent-soft: #1f2e3c;
+    --pos: #4cc38a; --neg: #ef7a6e; --pos-soft: #17301f; --neg-soft: #3a1c18;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --ref: #8e948f;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #111513; --surface: #181d1a; --ink: #edf0eb; --ink-2: #b4bcb6; --ink-3: #848d87;
+  --rule: #2c332f; --rule-2: #222825; --accent: #8db6e4; --accent-soft: #1f2e3c;
+  --pos: #4cc38a; --neg: #ef7a6e; --pos-soft: #17301f; --neg-soft: #3a1c18;
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --ref: #8e948f;
+}
+* { box-sizing: border-box; }
+body { background: var(--ground); color: var(--ink); font: 400 16px/1.6 var(--body); }
+.page { max-width: 1060px; margin: 0 auto; padding-inline: 20px; padding-block: 40px 72px; }
+h1, h2, h3, .eyebrow, .tab, .chip, th { font-family: var(--display); }
+h1 { font-size: clamp(30px, 5vw, 50px); font-weight: 800; font-stretch: 80%; line-height: 1.02;
+     letter-spacing: -0.01em; margin: 6px 0 0; text-wrap: balance; max-width: 18ch; }
+h2 { font-size: 22px; font-weight: 700; font-stretch: 85%; margin: 0; text-wrap: balance; }
+.eyebrow { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); }
+.lede { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 40px; align-items: end;
+        border-bottom: 2px solid var(--ink); padding-bottom: 28px; }
+.verdict { font-size: 19px; line-height: 1.55; max-width: 64ch; margin-top: 18px; }
+.verdict p { margin: 0 0 12px; }
+.verdict strong { font-weight: 600; }
+.facts { display: grid; gap: 0; border-top: 1px solid var(--rule); font-family: var(--mono); font-size: 13px; }
+.facts div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--rule); }
+.facts span:first-child { color: var(--ink-3); font-family: var(--display); font-size: 12px; letter-spacing: 0.04em; }
+section { margin-top: 56px; }
+.sec-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 12px 24px; margin-bottom: 14px; }
+.sec-note { color: var(--ink-2); font-size: 15px; max-width: 70ch; margin: 6px 0 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab { border: 1px solid var(--rule); background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 600;
+       padding: 6px 12px; border-radius: 3px; cursor: pointer; }
+.tab:hover { border-color: var(--ink-3); color: var(--ink); }
+.tab[aria-selected="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.tab:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.panel { background: var(--surface); border: 1px solid var(--rule); border-radius: 4px; padding: 18px 18px 8px; }
+.panel-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px 20px; align-items: center; }
+.window-note { font-size: 14px; color: var(--ink-2); }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-family: var(--display); font-size: 13px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.legend i.dash { border-top-style: dashed; }
+.chart { position: relative; margin-top: 8px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--surface); font-family: var(--mono);
+       font-size: 12px; line-height: 1.5; padding: 8px 10px; border-radius: 3px; min-width: 190px; white-space: nowrap; }
+.tip b { font-family: var(--display); font-weight: 600; display: block; margin-bottom: 2px; }
+.tip .row { display: flex; justify-content: space-between; gap: 14px; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+th { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--ink-3); text-align: right; padding: 8px 10px;
+     border-bottom: 1px solid var(--ink); white-space: nowrap; vertical-align: bottom; }
+td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--rule-2); white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; }
+td:first-child { font-family: var(--display); font-size: 14px; color: var(--ink); }
+tr.strong td { font-weight: 500; }
+tr.group td { border-top: 1px solid var(--rule); }
+tr.ref td { color: var(--ink-3); }
+.pos { color: var(--pos); } .neg { color: var(--neg); } .muted { color: var(--ink-3); }
+.chip { display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; padding: 2px 7px; border-radius: 2px; }
+.chip.pos { background: var(--pos-soft); } .chip.neg { background: var(--neg-soft); } .chip.flat { background: var(--rule-2); color: var(--ink-2); }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 8px; vertical-align: -1px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 36px; }
+.bars { display: grid; gap: 4px; font-size: 13px; }
+.bar-row { display: grid; grid-template-columns: minmax(0, 190px) 1fr 52px; gap: 10px; align-items: center; }
+.bar-row .lbl { font-family: var(--display); color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { position: relative; height: 14px; }
+.bar-track::before { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; border-left: 1px solid var(--rule); }
+.bar { position: absolute; top: 2px; height: 10px; border-radius: 2px; }
+.bar-row .val { font-family: var(--mono); text-align: right; color: var(--ink-2); }
+.method { columns: 2 320px; column-gap: 40px; font-size: 15px; color: var(--ink-2); }
+.method p { margin: 0 0 12px; break-inside: avoid; }
+.method strong { color: var(--ink); font-weight: 600; }
+.caveats { margin-top: 18px; border-left: 3px solid var(--neg); padding: 4px 0 4px 16px; font-size: 15px; color: var(--ink-2); }
+.caveats p { margin: 0 0 8px; }
+footer { margin-top: 56px; padding-top: 14px; border-top: 1px solid var(--rule); font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+@media (max-width: 760px) {
+  .lede, .two { grid-template-columns: 1fr; gap: 24px; }
+  .bar-row { grid-template-columns: minmax(0, 120px) 1fr 46px; }
+  .panel { padding: 14px 12px 6px; }
+}
+@media (prefers-reduced-motion: no-preference) { .tab { transition: background .15s, color .15s; } }
+</style>
+
+<div class="page">
+  <header class="lede">
+    <div>
+      <div class="eyebrow">Trader Council · follow-the-callers backtest</div>
+      <h1>Would copying my traders have paid?</h1>
+      <div class="verdict"><!--VERDICT--></div>
+    </div>
+    <div class="facts" id="facts"></div>
+  </header>
+
+  <section aria-labelledby="eq-h">
+    <div class="sec-head">
+      <div>
+        <h2 id="eq-h">$1,000, every call, in time order</h2>
+        <p class="sec-note">The model's weights and filter were fit on the last 12 months, frozen, then used to trade the older years it never saw. BTC buy-and-hold over the same dates is the bar to beat.</p>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Risk per trade" id="risk-tabs"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-top">
+        <div class="tabs" role="tablist" aria-label="Test window" id="win-tabs"></div>
+        <div class="legend" id="legend"></div>
+      </div>
+      <p class="window-note" id="win-note"></p>
+      <div class="chart" id="chart"><div class="tip" id="tip" hidden></div></div>
+      <div class="scroll"><table id="strat-table" aria-label="Strategy results for the selected window"></table></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="tr-h">
+    <div class="sec-head">
+      <div>
+        <h2 id="tr-h">Every trader, graded the same way</h2>
+        <p class="sec-note">Average R per filled call after fees (1R = the loss if the stop is hit), win rate, and how many calls filled. The weight columns are the size multiplier each model gives a trader: 0 means it won't copy them.</p>
+      </div>
+    </div>
+    <div class="scroll"><table id="trader-table"></table></div>
+  </section>
+
+  <section aria-labelledby="rb-h">
+    <div class="sec-head">
+      <div>
+        <h2 id="rb-h">Does it survive different follower rules?</h2>
+        <p class="sec-note">The same fit-then-test run under six rule sets. If the verdict flips with the rules, there was never an edge, only a lucky rule.</p>
+      </div>
+    </div>
+    <div class="scroll"><table id="robust-table"></table></div>
+  </section>
+
+  <section aria-labelledby="ml-h" class="two">
+    <div>
+      <h2 id="ml-h">What the call filter learned</h2>
+      <p class="sec-note">Ridge regression on facts known when the call was posted, fit on the last 12 months. Bars are the change in expected R for one standard deviation of each feature. The filter only takes calls it expects to be positive.</p>
+      <div class="bars" id="coef-bars" style="margin-top:16px"></div>
+    </div>
+    <div>
+      <h2>Dr. Profit by year</h2>
+      <p class="sec-note">His five years on one playbook. Steady edge would look like the same sign every year.</p>
+      <div class="scroll" style="margin-top:12px"><table id="year-table"></table></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="mt-h">
+    <div class="sec-head"><h2 id="mt-h">How it was tested</h2></div>
+    <div class="method" id="method">
+      <p><strong>Data.</strong> Full Telegram history of Dr. Profit VIP (old channel from the Dec 2021–May 2026 desktop export, new channel since Apr 27 2026), Titan, Gauls and Cash (from Dec 27 2024), 美元 (Jul 2026) and Nero (Nov 2026). Matter's Arena is excluded everywhere.</p>
+      <p><strong>Calls.</strong> Claude Sonnet read every post with trade vocabulary and pulled out new calls (asset, side, entry, stop, targets, horizon) and full "close it" instructions. Recaps like "TP1 hit" are ignored: calls are graded on real prices, never on what the trader reported.</p>
+      <p><strong>Prices.</strong> Hourly Binance bars (archive includes delisted coins), OKX as fallback, Yahoo for stocks, gold, oil and indices (daily before late 2024).</p>
+      <p><strong>Follower rules.</strong> Market calls fill at the next bar's open, limits at the zone midpoint within 72h or not at all. Stop: the trader's, else 2× the 14-day average daily range. Exits: equal slices at up to three targets (3R if none), stop to breakeven after the first, the trader's "close" honored, time stop 3/14/60 days by horizon. Stop is checked before target inside a bar. 0.16% round-trip fees + slippage.</p>
+      <p><strong>Account.</strong> $1,000, risk 1% (or 2%) of equity per call × the model's multiplier, at most 20% of equity at risk and 20× notional open at once. Calls that don't fit are skipped.</p>
+      <p><strong>Model.</strong> Trader weights = shrunk mean R ÷ variance (Kelly-style, 20 pseudo-trades at 0R), scaled so traders with an edge average 1×, capped at 3×. Filter = ridge regression, regularization chosen by walk-forward CV inside the training window.</p>
+    </div>
+    <div class="caveats">
+      <p><strong>Survivorship.</strong> You follow these traders because they look good now. Deleted posts and losing calls a trader quietly dropped are invisible here, which flatters every trader.</p>
+      <p><strong>Charts are not read.</strong> Titan and Gauls put stops and targets in chart images; those calls use the volatility stop and a 3R target instead.</p>
+      <p><strong>Mechanical vs. discretionary.</strong> This copies every call by rule. Your own picking, sizing and timing are not modeled. Open trades are not marked to market, so drawdowns are slightly understated.</p>
+    </div>
+  </section>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+const fmt$ = v => "$" + Math.round(v).toLocaleString("en-US");
+const fmtR = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(2) + "R";
+const fmtP = v => v == null ? "–" : Math.round(v * 100) + "%";
+const sign = v => v == null ? "muted" : v > 0 ? "pos" : v < 0 ? "neg" : "";
+const pct = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "%";
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const NAMES = { full_model: "Full model", weights_only: "Trader weights only", copy_everyone: "Copy everyone",
+                council_prior: "Your council weights", btc_buy_hold: "BTC buy & hold" };
+const COLORS = { full_model: "var(--s1)", weights_only: "var(--s2)", copy_everyone: "var(--s3)", btc_buy_hold: "var(--ref)" };
+const short = n => n.replace("Trader ", "").replace(" (VIP)", "");
+const state = { win: 0, risk: "risk_1pct" };
+try { const s = JSON.parse(localStorage.getItem("tcb-state") || "{}"); Object.assign(state, s); } catch (e) {}
+const save = () => { try { localStorage.setItem("tcb-state", JSON.stringify(state)); } catch (e) {} };
+
+function facts() {
+  const s = DATA.status, filled = s.filled || 0;
+  const rows = [["Calls extracted", DATA.calls.toLocaleString()], ["Filled & graded", filled.toLocaleString()],
+    ["Limit never reached", (s.no_fill || 0).toLocaleString()], ["No price data", ((s.no_data || 0) + (s.bad_price || 0)).toLocaleString()],
+    ["Start capital", "$1,000"], ["Span", DATA.windows.OOS_B[0].slice(0, 7) + " → " + DATA.generated_at.slice(0, 7)]];
+  document.getElementById("facts").innerHTML = rows.map(r => `<div><span>${r[0]}</span><span>${r[1]}</span></div>`).join("");
+}
+
+function tabs() {
+  const wt = document.getElementById("win-tabs");
+  if (state.win >= DATA.sections.length) state.win = 0;
+  wt.innerHTML = DATA.sections.map((s, i) => `<button class="tab" role="tab" id="win-${i}" aria-selected="${i === state.win}">${esc(s.label)}</button>`).join("");
+  wt.querySelectorAll(".tab").forEach((b, i) => b.onclick = () => { state.win = i; save(); tabs(); draw(); });
+  const rt = document.getElementById("risk-tabs");
+  rt.innerHTML = [["risk_1pct", "1% risk / call"], ["risk_2pct", "2% risk / call"]].map(([k, l]) =>
+    `<button class="tab" role="tab" id="${k}" aria-selected="${k === state.risk}">${l}</button>`).join("");
+  rt.querySelectorAll(".tab").forEach(b => b.onclick = () => { state.risk = b.id; save(); tabs(); draw(); });
+}
+
+function series(sec) {
+  const C = sec.curves[state.risk];
+  const keys = ["full_model", "weights_only", "copy_everyone", "btc_buy_hold"].filter(k => C[k] && C[k].length);
+  const dates = [...new Set(keys.flatMap(k => C[k].map(p => p[0])))].sort();
+  return { dates, lines: keys.map(k => {
+    const m = new Map(C[k]); let last = 1000;
+    return { key: k, vals: dates.map(d => (m.has(d) ? (last = m.get(d)) : last)) };
+  }) };
+}
+
+function niceTicks(lo, hi, n) {
+  const step0 = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(s => s >= step0);
+  const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v);
+  return out;
+}
+
+function draw() {
+  const sec = DATA.sections[state.win];
+  document.getElementById("win-note").textContent = sec.note + " · " + DATA.windows[sec.key.split(" ")[0]]?.map(d => d.slice(0, 10)).join(" → ");
+  const { dates, lines } = series(sec);
+  document.getElementById("legend").innerHTML = lines.map(l =>
+    `<span><i class="${l.key === "btc_buy_hold" ? "dash" : ""}" style="border-color:${COLORS[l.key]}"></i>${NAMES[l.key]}</span>`).join("");
+  const box = document.getElementById("chart");
+  const W = Math.max(320, box.clientWidth), H = W < 560 ? 240 : 320, m = { l: 54, r: 74, t: 12, b: 28 };
+  const all = lines.flatMap(l => l.vals);
+  let lo = Math.min(1000, ...all), hi = Math.max(1000, ...all);
+  const pad = (hi - lo) * 0.08 || 50; lo -= pad; hi += pad;
+  const t0 = Date.parse(dates[0]), t1 = Date.parse(dates[dates.length - 1]) || t0 + 1;
+  const x = d => m.l + (Date.parse(d) - t0) / (t1 - t0 || 1) * (W - m.l - m.r);
+  const y = v => m.t + (hi - v) / (hi - lo) * (H - m.t - m.b);
+  const yt = niceTicks(lo, hi, 5);
+  const months = []; { const a = new Date(t0), b = new Date(t1); a.setUTCDate(1);
+    const span = (b - a) / 864e5, every = span > 900 ? 6 : span > 400 ? 3 : span > 150 ? 2 : 1;
+    for (let d = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + 1, 1)); d <= b; d.setUTCMonth(d.getUTCMonth() + 1))
+      if (d.getUTCMonth() % every === 0) months.push(new Date(d)); }
+  const mon = d => d.toLocaleString("en-US", { month: "short", timeZone: "UTC" }) + (d.getUTCMonth() === 0 || months.length < 7 ? " " + String(d.getUTCFullYear()).slice(2) : "");
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Equity curves for ${esc(sec.label)}">`;
+  svg += yt.map(v => `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--rule-2)" stroke-width="1"/>
+    <text x="${m.l - 8}" y="${y(v) + 4}" text-anchor="end">${fmt$(v)}</text>`).join("");
+  svg += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(1000)}" y2="${y(1000)}" stroke="var(--ink-3)" stroke-width="1" stroke-dasharray="2 3"/>`;
+  svg += months.map(d => { const xx = x(d.toISOString().slice(0, 10)); return `<text x="${xx}" y="${H - 8}" text-anchor="middle">${mon(d)}</text>`; }).join("");
+  const ends = [];
+  lines.slice().reverse().forEach(l => {
+    const pts = l.vals.map((v, i) => `${x(dates[i]).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    svg += `<polyline points="${pts}" fill="none" stroke="${COLORS[l.key]}" stroke-width="2" stroke-linejoin="round" ${l.key === "btc_buy_hold" ? 'stroke-dasharray="5 4"' : ""}/>`;
+    ends.push({ key: l.key, v: l.vals[l.vals.length - 1] });
+  });
+  ends.sort((a, b) => b.v - a.v); let prevY = -1e9;
+  ends.forEach(e => { let yy = Math.max(y(e.v), prevY + 14); prevY = yy;
+    svg += `<circle cx="${W - m.r}" cy="${y(e.v)}" r="3.5" fill="${COLORS[e.key]}" stroke="var(--surface)" stroke-width="2"/>
+      <text x="${W - m.r + 8}" y="${yy + 4}" style="fill:var(--ink-2)">${fmt$(e.v)}</text>`; });
+  svg += `<line id="xh" y1="${m.t}" y2="${H - m.b}" stroke="var(--ink-3)" stroke-width="1" visibility="hidden"/>
+    <rect x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent" id="hit"/></svg>`;
+  box.querySelectorAll("svg").forEach(s => s.remove());
+  box.insertAdjacentHTML("afterbegin", svg);
+  const tip = document.getElementById("tip"), xh = box.querySelector("#xh");
+  const hit = box.querySelector("#hit");
+  const move = ev => {
+    const r = box.querySelector("svg").getBoundingClientRect(), px = (ev.clientX - r.left) * W / r.width;
+    const tt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
+    let i = 0, best = Infinity; dates.forEach((d, j) => { const dd = Math.abs(Date.parse(d) - tt); if (dd < best) { best = dd; i = j; } });
+    const xx = x(dates[i]); xh.setAttribute("x1", xx); xh.setAttribute("x2", xx); xh.setAttribute("visibility", "visible");
+    tip.innerHTML = `<b>${dates[i]}</b>` + lines.map(l => `<div class="row"><span><i style="background:${COLORS[l.key]}"></i>${NAMES[l.key]}</span><span>${fmt$(l.vals[i])}</span></div>`).join("");
+    tip.hidden = false;
+    const left = xx * r.width / W; tip.style.left = (left > r.width / 2 ? left - tip.offsetWidth - 12 : left + 12) + "px"; tip.style.top = "8px";
+  };
+  hit.addEventListener("pointermove", move);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; xh.setAttribute("visibility", "hidden"); });
+  stratTable(sec);
+}
+
+function stratTable(sec) {
+  const r = state.risk, rows = [];
+  const order = ["full_model", "weights_only", "copy_everyone", "council_prior"];
+  const solo = Object.keys(sec.strategies).filter(k => k.startsWith("solo:")).sort();
+  const line = (k, label, d, cls = "") => `<tr class="${cls}"><td>${label}</td><td>${fmt$(d.final)}</td>
+    <td class="${sign(d.return_pct)}">${pct(d.return_pct)}</td><td class="neg">${d.max_dd_pct ? d.max_dd_pct.toFixed(1) + "%" : "0%"}</td>
+    <td>${d.trades ?? "–"}</td><td class="${sign(d.avg_r)}">${fmtR(d.avg_r)}</td><td>${fmtP(d.win_rate)}</td></tr>`;
+  const sw = k => COLORS[k] ? `<span class="swatch" style="background:${COLORS[k]}"></span>` : "";
+  order.filter(k => sec.strategies[k]).forEach((k, i) => rows.push(line(k, sw(k) + NAMES[k], sec.strategies[k][r], i < 1 ? "strong" : "")));
+  solo.forEach((k, i) => rows.push(line(k, "Only " + esc(short(k.slice(5))), sec.strategies[k][r], i === 0 ? "group" : "")));
+  rows.push(`<tr class="group ref"><td><span class="swatch" style="background:var(--ref)"></span>BTC buy &amp; hold</td><td>${fmt$(sec.btc.final)}</td>
+    <td>${pct(sec.btc.return_pct)}</td><td>${sec.btc.max_dd_pct.toFixed(1)}%</td><td>–</td><td>–</td><td>–</td></tr>`);
+  document.getElementById("strat-table").innerHTML = `<thead><tr><th>Strategy (${r === "risk_1pct" ? "1%" : "2%"} risk)</th><th>Ends at</th><th>Return</th><th>Max drawdown</th><th>Calls taken</th><th>Avg R</th><th>Win</th></tr></thead><tbody>${rows.join("")}</tbody>`;
+}
+
+function traderTable() {
+  const W = DATA.window_traders, cols = [["OOS_B", "2022–24"], ["OOS_A", "2025"], ["TRAIN", "Last 12m"]];
+  const names = [...new Set(Object.values(W).flatMap(t => Object.keys(t)))].sort();
+  const mult = DATA.model.multipliers || {}, fwd = (DATA.fwd_model || {}).multipliers || {};
+  const cell = t => t ? `<td class="${sign(t.mean_r)}">${fmtR(t.mean_r)}</td><td>${fmtP(t.win)}</td><td class="muted">${t.n}</td>` : `<td class="muted">–</td><td></td><td></td>`;
+  const chip = v => v == null ? `<span class="muted">–</span>` : `<span class="chip ${v > 0 ? "pos" : "flat"}">${v.toFixed(2)}×</span>`;
+  const head = `<thead><tr><th rowspan="2">Trader</th>${cols.map(c => `<th colspan="3" style="text-align:center">${c[1]}</th>`).join("")}<th colspan="2" style="text-align:center">Weight</th></tr>
+    <tr>${cols.map(() => "<th>Avg R</th><th>Win</th><th>Calls</th>").join("")}<th>fit 12m</th><th>fit 2025</th></tr></thead>`;
+  const body = names.map(n => `<tr><td>${esc(short(n))}</td>${cols.map(c => cell((W[c[0]] || {})[n])).join("")}<td>${chip(mult[n])}</td><td>${chip(fwd[n])}</td></tr>`).join("");
+  document.getElementById("trader-table").innerHTML = head + "<tbody>" + body + "</tbody>";
+}
+
+function robustTable() {
+  const S = DATA.sensitivity, label = { base: "Base (headline)", tight: "Tight: 1× range stop, 2R target",
+    wide: "Wide: 3× range stop, 2× hold", no_breakeven: "No breakeven move", written_stops_only: "Only calls with a written stop",
+    hold_spot_180d: "Spot calls held 180d, no stop" };
+  const w = [["OOS_B", "2022–24"], ["OOS_A", "2025"], ["TRAIN", "Last 12m (fit)"]];
+  const money = d => d.final <= 0 ? `<span class="chip neg">wiped out</span>` : fmt$(d.final);
+  const c = d => d ? `<td>${money(d)}</td><td class="${sign(d.avg_r)}">${fmtR(d.avg_r)}</td>` : `<td class="muted">–</td><td></td>`;
+  const head = `<thead><tr><th rowspan="2">Rule set</th>${w.map(x => `<th colspan="4" style="text-align:center">${x[1]}</th>`).join("")}</tr>
+    <tr>${w.map(() => "<th>Copy all</th><th>R</th><th>Model</th><th>R</th>").join("")}</tr></thead>`;
+  const body = Object.entries(S).map(([k, v]) => v.error ? `<tr><td>${label[k] || k}</td><td colspan="12" class="muted" style="text-align:left">${esc(v.error)}</td></tr>`
+    : `<tr class="${k === "base" ? "strong" : ""}"><td>${label[k] || k}</td>${w.map(x => c((v[x[0]] || {}).copy_everyone) + c((v[x[0]] || {}).full_model)).join("")}</tr>`).join("");
+  document.getElementById("robust-table").innerHTML = head + "<tbody>" + body + "</tbody>";
+}
+
+function coefBars() {
+  const L = { long: "Long (vs short)", explicit_stop: "Trader wrote a stop", trader_targets: "Trader wrote targets",
+    limit_entry: "Limit entry", scalp: "Scalp horizon", position: "Position horizon", btc_eth: "BTC or ETH",
+    small_alt: "Small-cap alt", tradfi: "Stocks / gold / oil / index", log_stop_pct: "Wider stop",
+    consensus: "Another trader agreed (72h)", with_btc_trend: "With the BTC trend", confidence: "Clearly worded call" };
+  const rows = DATA.model.filter_coefs.slice(0, 12), mx = Math.max(...rows.map(r => Math.abs(r.coef_r)), 0.01);
+  document.getElementById("coef-bars").innerHTML = rows.map(r => {
+    const name = r.feature.startsWith("trader:") ? short(r.feature.slice(7)) : (L[r.feature] || r.feature);
+    const w = Math.abs(r.coef_r) / mx * 50, left = r.coef_r >= 0 ? 50 : 50 - w;
+    return `<div class="bar-row"><span class="lbl" title="${esc(name)}">${esc(name)}</span><div class="bar-track">
+      <div class="bar" style="left:${left}%;width:${w}%;background:${r.coef_r >= 0 ? "var(--pos)" : "var(--neg)"}"></div></div>
+      <span class="val ${sign(r.coef_r)}">${fmtR(r.coef_r)}</span></div>`;
+  }).join("");
+}
+
+function yearTable() {
+  const rows = Object.entries(DATA.per_year).filter(([k]) => k.startsWith("Dr. Profit"));
+  document.getElementById("year-table").innerHTML = `<thead><tr><th>Year</th><th>Calls</th><th>Avg R</th><th>Win</th></tr></thead><tbody>` +
+    rows.map(([k, v]) => `<tr><td>${k.slice(-4)}</td><td>${v.n}</td><td class="${sign(v.avg_r)}">${fmtR(v.avg_r)}</td><td>${fmtP(v.win)}</td></tr>`).join("") + "</tbody>";
+}
+
+facts(); tabs(); draw(); traderTable(); robustTable(); coefBars(); yearTable();
+document.getElementById("foot").textContent = "Generated " + DATA.generated_at.slice(0, 16).replace("T", " ") + " UTC · ~/agentic_os/trader_watch/multiyear · python3.11 -m trader_watch.multiyear.run";
+let rz; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(draw, 120); });
+</script>
