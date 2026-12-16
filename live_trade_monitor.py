@@ -197,6 +197,9 @@ async def poll_once() -> dict:
 
 
 async def run_monitor(interval_secs: int = POLL_SECS) -> None:
+    if os.environ.get("PAIS_MONITOR_DISABLED") == "1":
+        log.info("[monitor] disabled via PAIS_MONITOR_DISABLED")
+        return
     log.info("[monitor] started — polling every %ds", interval_secs)
     await asyncio.sleep(20)   # let the server settle before the first poll
     while True:

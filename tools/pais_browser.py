@@ -55,6 +55,14 @@ PROFILE_MD      = PAIS_DIR / "application_profile.md"
 SHOT_DIR     = PAIS_DIR / "screenshots"
 SHOT_DIR.mkdir(exist_ok=True)
 
+# Fills run in REAL Chrome (not bundled Chromium) so they look and behave like Taran's
+# normal browser, but on a DEDICATED profile — Chrome can't share a user-data-dir with
+# Playwright, and he can't quit his working Chrome. Separate dir = its own window
+# alongside his. Persistent, so logins he does in the fill window stick. Lives OUTSIDE
+# the public agentic_os repo. PAIS_FILL_CHROME=0 falls back to bundled Chromium.
+FILL_CHROME_PROFILE = str(Path.home() / ".pais/fill_chrome_profile")
+USE_REAL_CHROME     = os.environ.get("PAIS_FILL_CHROME", "1") != "0"
+
 # ── Profile (mirror of application_profile.md) ────────────────────────────────
 PROFILE = {
     "first_name": "Taranveer",
@@ -601,6 +609,36 @@ def _clear_stale_singleton(profile_dir: str) -> None:
     log.info("[pais_browser] cleared stale Chromium singleton (dead pid %s)", pid)
 
 
+def _launch_context(p, headless: bool):
+    """Open the browser the fill runs in.
+
+    This launches REAL Google Chrome (`channel="chrome"`), not bundled Chromium, on a
+    DEDICATED profile at `~/.pais/fill_chrome_profile`. Why a separate profile and not
+    Taran's actual Default one: Chrome cannot share a user-data-dir with Playwright, so
+    driving his real profile would force him to quit Chrome before every fill — he
+    can't, he keeps work open there. A separate dir means the fill opens its own Chrome
+    window ALONGSIDE his running Chrome, no conflict.
+
+    Logins do NOT transfer from his real profile and can't be copied in: Chrome's cookie
+    encryption key is per-profile, so a copied Cookies DB is simply wiped to 0 rows on
+    first launch (tried 2026-10-06). Instead the profile is PERSISTENT — he signs into a
+    login-walled ATS once in the fill window and it sticks for every fill after.
+
+    Set PAIS_FILL_CHROME=0 to fall back to the old bundled-Chromium profile (PROFILE_DIR).
+    """
+    if USE_REAL_CHROME:
+        _clear_stale_singleton(FILL_CHROME_PROFILE)
+        return p.chromium.launch_persistent_context(
+            FILL_CHROME_PROFILE, channel="chrome", headless=headless,
+            viewport={"width": 1280, "height": 900},
+            args=["--no-first-run", "--no-default-browser-check"])
+    _clear_stale_singleton(PROFILE_DIR)
+    return p.chromium.launch_persistent_context(
+        PROFILE_DIR, headless=headless,
+        viewport={"width": 1280, "height": 900},
+        args=["--no-first-run", "--no-default-browser-check"])
+
+
 def _click_apply(page):
     """Some postings show a job DESCRIPTION with an 'Apply' button that reveals the
     form inline, navigates to it, or opens it in a new tab. When no form is present
@@ -687,12 +725,8 @@ def browser_fill_pw(job: dict, headless: bool = False,
     results = {"filled": [], "skipped": [], "errors": []}
     shot = str(SHOT_DIR / f"{job_id}_pw.png")
 
-    _clear_stale_singleton(PROFILE_DIR)
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            PROFILE_DIR, headless=headless,
-            viewport={"width": 1280, "height": 900},
-            args=["--no-first-run", "--no-default-browser-check"])
+        ctx = _launch_context(p, headless)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
             page.goto(url, wait_until="domcontentloaded", timeout=45000)
@@ -738,12 +772,8 @@ def browser_fill_pw_batch(jobs: list[dict], headless: bool = False,
     from playwright.sync_api import sync_playwright
 
     out: list[dict] = []
-    _clear_stale_singleton(PROFILE_DIR)
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            PROFILE_DIR, headless=headless,
-            viewport={"width": 1280, "height": 900},
-            args=["--no-first-run", "--no-default-browser-check"])
+        ctx = _launch_context(p, headless)
         for i, job in enumerate(jobs):
             page = ctx.pages[0] if (i == 0 and ctx.pages) else ctx.new_page()
             out.append(_fill_job_on_page(page, job))
@@ -784,13 +814,9 @@ def browser_fill_queue(pop_next, on_result, headless: bool = False,
     `idle_review_seconds` it closes. That idle window is the review/submit time; a job
     queued during it resets the window. Returns the count of jobs filled."""
     from playwright.sync_api import sync_playwright
-    _clear_stale_singleton(PROFILE_DIR)
     filled = 0
     with sync_playwright() as p:
-        ctx = p.chromium.launch_persistent_context(
-            PROFILE_DIR, headless=headless,
-            viewport={"width": 1280, "height": 900},
-            args=["--no-first-run", "--no-default-browser-check"])
+        ctx = _launch_context(p, headless)
         first = True
         idle_deadline = time.time() + max(0, idle_review_seconds)
         try:
