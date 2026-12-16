@@ -350,3 +350,9 @@
 .pf-drift i.under { background: var(--hud); }
 .pf-why { display: flex; flex-direction: column; gap: 6px; margin: 12px 0; font-size: var(--text-sm); color: var(--ink-2); }
 .pf-why p { margin: 0; }
+.pf-weights { list-style: none; margin: 0 0 10px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: var(--text-sm); }
+.pf-weights li { display: grid; grid-template-columns: minmax(0, 1fr) 120px 3.5em; gap: 10px; align-items: center; color: var(--ink-2); }
+.pf-weights .num { text-align: right; font-variant-numeric: tabular-nums; }
+.pf-bar { height: 6px; border-radius: 999px; background: var(--plate-3); overflow: hidden; }
+.pf-bar i { display: block; height: 100%; border-radius: 999px; background: var(--hud); }
+@media (max-width: 480px) { .pf-weights li { grid-template-columns: minmax(0, 1fr) 64px 3em; } }

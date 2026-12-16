@@ -132,33 +132,78 @@ function tradingBook(f) {
   ];
 }
 
+const SHADOW_NAMES = {
+  trend_macro: "Trend + macro veto", council: "Council", debate: "Trend + debate filter", single: "Single agent",
+  trend_vix: "Trend + VIX rule (no AI)", trend_macro_fear: "Trend + macro veto + skip extreme fear",
+};
+const T_MIN_WEEKS = 8;   // a t-stat on fewer weeks is noise; the switching rule itself waits for 26
+const inR = v => v == null ? "—" : `${signed(v, x => num(x, 2))}R`;
+const hitPct = v => v == null ? "—" : `${num(v * 100, 0)}%`;
+
+// Every system on the same forward calls, traded with the real rules, simplest first (selection.rows order).
+function systemsTable(f) {
+  const ts = f.trade_sim, sel = f.selection;
+  const rows = sel.rows.map(r => {
+    const x = ts[r.key] || {};
+    const name = h("span", {}, r.live ? h("strong", {}, r.label) : r.label, " ",
+      r.live ? h("span", { class: "tag long" }, "live") : null, r.meta ? h("span", { class: "tag" }, "meta") : null);
+    const vs = r.live ? "—" : h("span", { class: tone(r.gap_r_per_week) }, r.gap_r_per_week == null ? "—" : `${inR(r.gap_r_per_week)}/wk`);
+    const t = r.weeks >= T_MIN_WEEKS && r.t != null ? num(r.t, 1) : "—";
+    return r.meta
+      ? [name, r.llm_calls, r.weeks, "—", "—", "—", `${inR(x.total_r)} total`, "—", vs, t]
+      : [name, r.llm_calls, x.weeks ?? r.weeks, x.trades ?? "—", hitPct(x.win), inR(x.exp_r), pct(x.ret_pct, 1),
+        x.max_dd_pct == null ? "—" : `${num(x.max_dd_pct, 1)}%`, vs, t];
+  });
+  const status = { collecting: `Collecting: ${sel.weeks}/${sel.min_weeks} weeks. No switch before then.`,
+    keep: "Keep the live system: nothing is clearly better.", switch: `Switch to ${sel.pick}: clearly ahead of the live system.` }[sel.status];
+  return card("Systems · forward calls traded with the real rules", h("div", {},
+    table(["System", "AI calls/name", "Weeks", "Trades", "Win", "Per trade", "Book", "Max DD", "vs live", "t"], rows,
+      { numeric: [1, 2, 3, 4, 5, 6, 7, 8, 9] }),
+    h("p", { class: "kpi-sub" }, `${status} Rule set before any forward data: after 26 weeks, switch only if a system beats the live one by 2+ standard errors of paired weekly P&L, and then to the simplest such system. t shows after ${T_MIN_WEEKS} weeks.`),
+    h("p", { class: "kpi-sub" }, "27-name backtest, real rules, 2.5R: trend + macro veto +0.45R/trade, council +0.42R, trend rule +0.32R, single agent +0.22R. None statistically separable.")));
+}
+
+function hedgeCard(f) {
+  const hg = f.trade_sim?.hedge;
+  if (!hg?.weeks) return null;
+  const labels = Object.fromEntries(f.selection.rows.map(r => [r.key, r.label]));
+  const liveR = Object.values(f.trade_sim[f.selection.live]?.weekly_r || {}).reduce((a, b) => a + b, 0);
+  const weights = Object.entries(hg.weights).sort((a, b) => b[1] - a[1]);
+  const top = Math.max(...weights.map(([, w]) => w), 1e-9);
+  return card("Hedge meta-system · weights it would use now", h("div", {},
+    h("ul", { class: "pf-weights" }, weights.map(([k, w]) => h("li", {},
+      h("span", {}, labels[k] || k),
+      h("span", { class: "pf-bar", "aria-hidden": "true" }, h("i", { style: `width:${num(w / top * 100, 0)}%` })),
+      h("span", { class: "num" }, `${num(w * 100, 0)}%`)))),
+    h("p", { class: "kpi-sub" }, `${hg.weeks} weeks: Hedge ${inR(hg.total_r)} vs live ${inR(liveR)}. It splits the $200 risk across every system, with weights learned only from earlier weeks. A shadow: never traded, never switched to.`)));
+}
+
 function council(f) {
-  const c = f.candidates, s = f.scoreboard;
+  const c = f.candidates, s = f.scoreboard, sel = f.selection;
   const status = x => x.skip.length ? h("span", { class: "tag flag" }, `skip: ${x.skip.join(", ")}`) : h("span", { class: "tag long" }, "candidate");
-  const tracks = Object.entries(f.track).map(([k, v]) => [k, `${v.hits}/${v.n}`, `${num(v.hits / v.n * 100, 0)}%`]);
+  const tracks = Object.entries(f.track).map(([k, v]) => [k, `${v.hits}/${v.n}`, v.n ? `${num(v.hits / v.n * 100, 0)}%` : "no record yet"]);
+  const scored = (sel?.rows || []).filter(r => !r.meta && s[r.key]);
   const board = !s.weeks ? h("p", { class: "empty" }, "No scored weeks yet. This week's calls get graded next Sunday.")
     : table(["System", "Weeks", "Calls", "Hit", "Avg week", "Cumulative"],
-      [["Council v2", s.council], ["Plan trend rule", s.trend_rule]].map(([n, x]) =>
-        [n, s.weeks, x.calls, x.hit == null ? "—" : `${num(x.hit * 100, 0)}%`, pct(x.avg_weekly_pct, 2), pct(x.cum_pct, 1)]), { numeric: [1, 2, 3, 4, 5] });
+      scored.map(r => { const x = s[r.key]; return [r.live ? h("strong", {}, r.label) : r.label, x.weeks ?? s.weeks, x.calls, hitPct(x.hit), pct(x.avg_weekly_pct, 2), pct(x.cum_pct, 1)]; }),
+      { numeric: [1, 2, 3, 4, 5] });
   return [
-    card(c ? `Candidates · council run ${day(c.date)}` : "Candidates", !c ? h("p", { class: "empty" }, "Run weekly.py to get this week's sheet.") : h("div", {},
-      h("p", { class: "kpi-sub" }, `Half-risk events: ${c.events_near.join(", ") || "none"} · breaker ${c.breaker} · max ${c.max_new_per_day} new trades a day · limit entry + OCO bracket (GTC)`),
+    card(c ? `Candidates · live: ${c.live_label || "Council v2"} · run ${day(c.date)}` : "Candidates", !c ? h("p", { class: "empty" }, "Run weekly.py to get this week's sheet.") : h("div", {},
+      h("p", { class: "kpi-sub" }, `Half-risk events: ${c.events_near.join(", ") || "none"} · breaker ${c.breaker} · max ${c.max_new_per_day} new trades a day · limit entry + OCO bracket (GTC)`
+        + (c.market_filter_on ? " · SPY under its 200-day: no new equity longs" : "")),
       c.rows.length ? table(["Ticker", "Setup", "Limit", "Stop", "Target", "Shares", "Risk", "Conviction", "Status"],
         c.rows.map(x => [h("span", {}, h("strong", {}, x.ticker), x.sector ? h("br") : null, x.sector ? h("span", { class: "muted" }, x.sector) : null),
           x.entry_type, num(x.entry, 2), h("span", { title: x.stop_basis || "2xATR" }, num(x.stop, 2), h("br"), h("span", { class: "muted" }, x.stop_basis || "2xATR")), num(x.target, 2), num(x.shares),
           money(x.risk, 0), num(x.conviction, 2), status(x)]), { numeric: [2, 3, 4, 5, 6, 7] })
         : h("p", { class: "empty" }, "No trend-aligned longs this week."),
       h("div", { class: "pf-why" }, c.rows.map(x => h("p", {}, h("strong", {}, `${x.ticker}: `), x.rationale))),
-      h("p", { class: "kpi-sub" }, `Passed: ${c.passed.map(p => `${p.ticker} (${p.trend}, PM ${p.pm})`).join(", ")}`))),
-    f.trade_sim ? card("Forward calls traded with the real rules", h("div", {},
-      table(["System", "Trades", "Still open", "Win", "Expectancy", "Book return", "Max DD"],
-        [["Council v2 (live)", f.trade_sim.council], ["Council + macro veto", f.trade_sim.council_veto], ["Plan trend rule", f.trade_sim.trend_rule]]
-          .filter(([, x]) => x).map(([n, x]) =>
-          [n, x.trades, x.open, x.win == null ? "—" : `${num(x.win * 100, 0)}%`, x.exp_r == null ? "—" : `${signed(x.exp_r, v => num(v, 2))}R`,
-            pct(x.ret_pct, 1), `${num(x.max_dd_pct, 1)}%`]), { numeric: [1, 2, 3, 4, 5, 6] }),
-      h("p", { class: "kpi-sub" }, `Every weekly call replayed with Zone A limits, OCO brackets, the +1R trail and $200 risk. Backtest, 27 names × 69 post-cutoff weeks: council v2 (2.5R) +0.42R/trade (95% CI +0.12 to +0.74), max DD −7.9%, vs trend rule +0.18R (CI −0.08 to +0.46).`))) : null,
+      h("p", { class: "kpi-sub" }, `Passed: ${c.passed.map(p => `${p.ticker} (${p.why || `${p.trend}, PM ${p.pm}`})`).join(", ")}`))),
+    c?.shadows ? card("What the other systems would buy (shadows, never traded)", table(["System", "Would buy, before sizing and caps"],
+      Object.entries(c.shadows).map(([k, v]) => [SHADOW_NAMES[k] || k, v.length ? v.join(", ") : h("span", { class: "muted" }, "nothing")]))) : null,
+    f.trade_sim && sel ? systemsTable(f) : null,
+    hedgeCard(f),
     card("Forward scoreboard · close to close", h("div", {}, board,
-      h("p", { class: "kpi-sub" }, "Until the council beats the plain trend rule over 26+ weeks, it's a filter for picking trend setups, not an edge."))),
+      h("p", { class: "kpi-sub" }, "Every call held one week, equal weight per name. A rougher view than the trade-rule table above."))),
     card("Analyst track records fed to the PM", table(["Analyst", "Right", "Hit rate"], tracks, { numeric: [1, 2] })),
   ];
 }
