@@ -1,11 +1,12 @@
 // trade.getpais.company — the trading world. "Welcome, Trader." entry (TNFund style), then the desk:
-// live trading (equity chart, positions, Coinbase, exits) and the fund + trade journal.
+// the paperMoney fund run with Trading Council v2 (default), and the Yubit account desk.
 import { buildGate, signedIn, signOut } from "/cave/js/gate.js";
 import { startShell } from "/cave/js/shell.js";
 import trading from "/cave/js/tabs/trading.js";
-import fund from "/trade/fund.js";
+import fund from "/trade/paper_fund.js";
 
-const TABS = [{ ...trading, title: "Desk" }, fund];
+// The Telegram trader council (trade/council*.js) was scrapped 2026-11-30, so its tab is off the floor.
+const TABS = [fund, { ...trading, title: "Yubit" }];
 const STAGE_MS = [120, 600, 1400];      // letterbox, title, call to action — same beats as TNFund
 const IRIS_MS = 1100;
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
