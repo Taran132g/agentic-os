@@ -40,7 +40,7 @@ The site's backend lives on Oracle so it's always up, but the LLM work runs on t
 | **study** | Course help and study material |
 | **content** | Short-form video pipelines (below) |
 | **vault_curator** | Files and links notes in the vault (opt-in) |
-| **coding** | Plan → lint → edit → test → verify loop with GitHub tools. Scans the staged diff for secrets before it commits |
+| **coding** | Plan → lint → edit → test → verify loop with GitHub tools. Never pushes on its own; PRs and external commits need approval |
 
 Every agent reads `lessons.md` before it runs. When a task goes wrong, the "didn't complete correctly" button has PAIS read its own source, patch the cause, write a lesson, hot-reload the module and re-queue the task.
 
