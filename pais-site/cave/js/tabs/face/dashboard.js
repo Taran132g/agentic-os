@@ -66,7 +66,7 @@ function footText(face) {
   if (state.mode === "interior") return [`Face width, ${when}`, "Contour lines show the shape. Width changes are drawn at twice their real size so you can see them."];
   const label = MEASURES[state.measure].label;
   return state.dots && state.measure === "spots"
-    ? [`Every red spot found, ${state.photo == null ? `all ${face.photos.length} photos together` : when}`, "Placed where they sat on your face."]
+    ? [`Every counted red spot, ${state.photo == null ? `all ${face.photos.length} photos together` : when}`, "Placed where they sat on your face."]
     : [`${label}, ${when}`, "Striped areas aren't measured, because hair or creases would fool the count."];
 }
 

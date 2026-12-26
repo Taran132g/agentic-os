@@ -28,7 +28,7 @@ export function portraitFoot(face, { photo, strong }, stronger) {
 
 const madeOf = face => [
   ["Shape", `The middle of ${known(face.shape?.cheek).length || face.photos.length} front-on photos, taken from 468 points on each. It should look like you, but it isn't a scan.`],
-  ["Changes with each photo", "Every red spot, where it sat and at its size. Cheek and jaw width. Redness and shine, read in 4 mm squares."],
+  ["Changes with each photo", "Every counted red spot, where it sat and at its size. Cheek and jaw width. Redness and shine, read in 4 mm squares."],
   ["Rough", "Beard amount, and how grainy the skin looks. The grain follows the texture number. It isn't a map of your pores."],
   ["Held still", "Skin tone and lighting. The light in your photos changed too much for a change in tone to mean anything."],
   ["Between photos", "While it plays, one photo blends into the next. The in-between moments weren't measured."],
