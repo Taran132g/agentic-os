@@ -1,18 +1,33 @@
 // CAREER — the 2027 plan on one page: where you are in the year, what's next, and condensed job hunt,
 // academics and ML project cards that each open into their full view (the old Job hunt and Academics tabs).
 // Data: snapshot.career (~/pais-batcave/data/career.json), snapshot.job (Oracle Gmail scan),
-// snapshot.academics / degree / grades / finals (Canvas + hand-kept degree plan).
+// snapshot.academics / degree / grades / finals (Canvas + hand-kept degree plan), snapshot.ml_projects (progress.json per project).
 import { h, card, head, num, day } from "../ui.js";
 import { renderJob, stopReading } from "./job.js";
 import { renderAcademics, nextExam } from "./academics.js";
 import { timeline, deadlineList, itemList, readDone, phaseNow, upcoming, planSection, daysTo, countdown, metricList } from "./career_plan.js";
 import { mlSection, readStars } from "./career_ml.js";
+import { projectRows, projectsSection, openedProject } from "./career_projects.js";
 
-const SECTIONS = [["overview", "Overview"], ["plan", "2027 plan"], ["job", "Job hunt"], ["academics", "Academics"], ["ml", "ML project"]];
+const SECTIONS = [["overview", "Overview"], ["plan", "2027 plan"], ["job", "Job hunt"], ["academics", "Academics"], ["ml", "ML projects"]];
 const GPA_FLOOR = 3.0;
 let section = "overview";  // survives the 5-minute data refresh; a fresh page load opens on the overview
+let project = null;        // the ML project whose own page is open, if any
 
-export function openSection(id) { if (SECTIONS.some(([s]) => s === id)) section = id; }
+/** Pick what the tab shows: a section, and for ML projects optionally one project's page. */
+export function openSection(id, projectId = null) {
+  if (!SECTIONS.some(([s]) => s === id)) return;
+  section = id;
+  project = id === "ml" ? projectId : null;
+}
+
+let redraw = null;         // set while the tab is on screen
+let listScroll = 0;        // where the project list was, so closing a page returns there
+
+/** Redraw after the hash changed (Back button). False when the tab isn't on screen. */
+export function refresh() { redraw?.(); return Boolean(redraw); }
+
+const hashNow = () => ["#career", section !== "overview" && section, project].filter(Boolean).join("/");
 
 const openBtn = (id, label, go) => h("button", { type: "button", class: "cr-open", onclick: () => go(id) }, label, h("span", { "aria-hidden": "true" }, " →"));
 
@@ -61,12 +76,23 @@ function academicsDrawer(snap, go) {
     openBtn("academics", "Open academics", go)), { cls: "cr-card" });
 }
 
-function mlDrawer(c, go) {
-  const ml = c.ml, stars = readStars(), n = daysTo(ml.decide_by);
+function projectsDrawer(mp, go) {
+  const building = (mp.projects || []).filter(p => p.status === "active");
+  const n = mp.checkpoint ? daysTo(mp.checkpoint) : null;
+  return card("ML projects", h("div", { class: "cr-drawer" },
+    h("div", { class: "cr-stats" }, stat("Building", String(building.length)), stat("Avg done", `${mp.active_avg_pct ?? 0}%`),
+      mp.checkpoint ? stat("Checkpoint", day(mp.checkpoint), n < 0 ? "passed" : countdown(n)) : null),
+    projectRows(mp),
+    openBtn("ml", "Open ML projects", go)), { cls: "cr-card" });
+}
+
+function mlDrawer(snap, c, go) {
+  if (snap.ml_projects?.status === "ok") return projectsDrawer(snap.ml_projects, go);
+  const ml = c.ml, stars = readStars(), n = ml.decide_by ? daysTo(ml.decide_by) : null;
   const picked = ml.ideas.filter(i => stars.has(i.id));
   return card("ML project", h("div", { class: "cr-drawer" },
     h("div", { class: "cr-stats" }, stat("Ideas", String(ml.ideas.length)), stat("Shortlisted", String(picked.length)),
-      stat("Pick by", day(ml.decide_by), n < 0 ? "date passed" : countdown(n))),
+      n === null ? null : stat("Pick by", day(ml.decide_by), n < 0 ? "date passed" : countdown(n))),
     picked.length
       ? h("ul", { class: "cr-picks" }, picked.map(i => h("li", {}, "★ ", i.title)))
       : h("ul", { class: "cr-picks cr-muted" }, ml.ideas.slice(0, 3).map(i => h("li", {}, i.title))),
@@ -89,7 +115,7 @@ function overview(snap, c, go) {
     h("div", { class: "grid g-hero cr-row" },
       card("Next up", deadlineList(c.deadlines), { cls: "cr-card", action: openBtn("plan", "Whole plan", go) }),
       phaseCard(c)),
-    h("div", { class: "grid g-3 cr-row" }, jobDrawer(snap, c, go), academicsDrawer(snap, go), mlDrawer(c, go)),
+    h("div", { class: "grid g-3 cr-row" }, jobDrawer(snap, c, go), academicsDrawer(snap, go), mlDrawer(snap, c, go)),
     h("div", { class: "grid g-hero cr-row" },
       card("Review monthly", metricList(c.metrics), { cls: "cr-card" }),
       card("Rules", h("ol", { class: "cr-rules" }, c.rules.map(r => h("li", {}, r))), { cls: "cr-card" })));
@@ -102,8 +128,9 @@ function sectionNav(go) {
 
 export default {
   id: "career", label: "CAREER",
-  leave() { stopReading(); },
+  leave() { stopReading(); redraw = null; },
   render(view, snap) {
+    redraw = null;
     const c = snap.career || {};
     if (c.status !== "ok") {
       view.append(head("Career", "2027", "The plan", "The career plan hasn't reached the site yet. It comes from ~/pais-batcave/data/career.json."));
@@ -114,28 +141,44 @@ export default {
       : now.state === "in" ? `${now.phase.name} · ${now.phase.theme}` : "Plan complete";
     const body = h("div", { class: "cr-body" });
     let line = "";
-    const go = id => {
+    const go = (id, projectId = null) => {
       if (section === "job" && id !== "job") stopReading();
-      openSection(id);
-      nav.querySelectorAll("button").forEach(b => b.setAttribute("aria-current", b.dataset.id === section ? "page" : "false"));
-      history.replaceState(null, "", section === "overview" ? "#career" : `#career/${section}`);
-      draw();
-      if (nav.getBoundingClientRect().top < 0) nav.scrollIntoView({ block: "start" });
+      const opening = projectId && projectId !== project;
+      if (opening && !project) listScroll = scrollY;
+      openSection(id, projectId);
+      history[opening ? "pushState" : "replaceState"](null, "", hashNow());  // so Back closes a project page
+      drawAndPlace();
     };
     const nav = sectionNav(go);
+    let shown = project;
+    const drawAndPlace = () => {
+      const closed = shown && !project && section === "ml";
+      shown = project;
+      nav.querySelectorAll("button").forEach(b => b.setAttribute("aria-current", b.dataset.id === section ? "page" : "false"));
+      draw();
+      if (closed) scrollTo({ top: listScroll, behavior: "instant" });
+      else if (body.getBoundingClientRect().top < 0) body.scrollIntoView({ block: "start", behavior: "instant" });
+      if (project) body.querySelector(".pp-head h2")?.focus({ preventScroll: true });
+    };
     const draw = () => {
       body.replaceChildren();
+      const page = section === "ml" && project && openedProject(snap.ml_projects || {}, project, () => go("ml"));
+      if (page) { body.append(page); return; }
       const title = SECTIONS.find(([id]) => id === section)[1];
       if (section !== "overview") body.append(h("h2", { class: "section-h" }, title));
       if (section === "overview") body.append(overview(snap, c, go));
       if (section === "plan") body.append(planSection(c));
       if (section === "job") line = renderJob(body, snap);
       if (section === "academics") line = renderAcademics(body, snap);
-      if (section === "ml") body.append(mlSection(c.ml));
+      if (section === "ml") {
+        if (snap.ml_projects?.status === "ok") body.append(projectsSection(snap.ml_projects, id => go("ml", id)), h("h2", { class: "section-h ml-pool-h" }, "Idea pool"));
+        body.append(mlSection(c.ml));
+      }
     };
     view.append(head("Career", code, "The 2027 plan", c.profile), nav, body);
     draw();
-    if (section !== "overview") history.replaceState(null, "", `#career/${section}`);
+    redraw = drawAndPlace;
+    if (section !== "overview") history.replaceState(null, "", hashNow());
     const next = upcoming(c.deadlines, 1)[0];
     return line || (next ? `Next on the plan, sir: ${next.what}, ${countdown(daysTo(next.date))}.` : "The plan is on track, sir.");
   },

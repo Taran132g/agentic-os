@@ -63,13 +63,13 @@ function ideaCard(idea, criteria, stars, rank) {
 
 export function mlSection(ml) {
   const stars = readStars();
-  const n = daysTo(ml.decide_by);
+  const n = ml.decide_by ? daysTo(ml.decide_by) : null;
   return h("div", { class: "ml" },
     h("div", { class: "ml-top" },
       h("p", { class: "ml-intro" }, ml.intro),
-      h("div", { class: "ml-decide" }, h("span", { class: "kpi-label" }, "Pick by"),
+      n === null ? null : h("div", { class: "ml-decide" }, h("span", { class: "kpi-label" }, "Pick by"),
         h("strong", {}, new Date(`${ml.decide_by}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })),
         h("span", { class: "muted" }, n < 0 ? "past the date you set" : countdown(n)))),
-    h("p", { class: "ml-lean" }, h("b", {}, "My lean · "), ml.lean),
+    h("p", { class: "ml-lean" }, h("b", {}, ml.status === "picked" ? "Next up · " : "My lean · "), ml.lean),
     h("div", { class: "ml-grid" }, ml.ideas.map((idea, i) => ideaCard(idea, ml.criteria, stars, i + 1))));
 }
